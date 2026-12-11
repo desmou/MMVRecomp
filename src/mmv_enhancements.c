@@ -11,6 +11,9 @@
  * finally resumes where it would have. No guest RAM is used for code.
  *
  * Addresses are for the ROM with SHA-1 9a7da0e4d3f49e4a0b94e85cd64e28a687d81260.
+ * Mega Man World 5 DX 1.6.2 (SHA-1 8019af38b74a639727de44f529ffd8e4deb9aeac)
+ * keeps every routine used here at the same address, so the same code serves
+ * both. A DX build is compiled with MMV_DX and keeps its own save file.
  */
 #include "gbrt.h"
 
@@ -142,7 +145,11 @@ static bool progress_is_empty(const uint8_t* p) {
 
 /* ---- Save file ----------------------------------------------------------- */
 
+#ifdef MMV_DX
+#define SAVE_NAME "MegaManVDX.autosave"
+#else
 #define SAVE_NAME "MegaManV.autosave"
+#endif
 #define SAVE_MAGIC "MMV-AUTOSAVE-1"
 
 static void save_path(char* buffer, size_t size, const char* suffix) {

@@ -1,0 +1,9 @@
+# Extra analyzer entry points for Mega Man World 5 DX 1.6.2, one per line:
+# <bank>:<hex address>. See entry_points.txt.
+# Found with: MegaManVDX.exe --headless --report-interpreter-hotspots
+0x01:4000
+0x14:4095
+0x19:41BC
+0x19:4305
+0x22:7F8C
+0x22:7F90

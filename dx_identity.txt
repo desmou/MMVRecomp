@@ -1,0 +1,13 @@
+# Mega Man World 5 DX 1.6.2, the Game Boy Color colorization of Mega Man V by
+# Kensu William (kensuyjin33, graphics) and Marc Max (marc_max, reverse
+# engineering and hacking), with initial palettes for some stages by kindlypatrick:
+# https://www.marcrobledo.com/game-boy/mega-man-world-5-dx/
+# Their patch is not part of this project. The player supplies it, and the
+# build applies it to the player's own ROM. These values only identify the files.
+name=Mega Man World 5 DX 1.6.2
+patch_name=mmw5dx_v1_6_2.bps
+patch_size=114198
+patch_sha256=c06c1fb718825693ab630f978e45b1deb7587c9b3f298db42b0efb88e2f7b56f
+rom_size=1048576
+rom_crc32=d18b7a0c
+rom_sha1=8019af38b74a639727de44f529ffd8e4deb9aeac

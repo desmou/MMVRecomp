@@ -1,8 +1,13 @@
 # Builds Mega Man V from your own ROM.
-#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [-Rom <path>] [-Clean]
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [-Rom <path>] [-Dx <patch>] [-Clean]
 # Needs cmake, ninja and clang (MinGW target), plus git in a source checkout.
 # -Rom takes the .gb file, or a .zip that holds it. Without it, the copy kept
 #  from the last build is used.
+# -Dx takes the Mega Man World 5 DX patch (mmw5dx_v1_6_2.bps, or the .zip it
+#  comes in) and also builds Mega Man V DX, as MegaManVDX.exe beside the game.
+#  Without it, DX is rebuilt when an earlier build made it. The patch is by
+#  Kensu William and Marc Max and is not part of this project.
+# -Only base or -Only dx builds just that one of the two.
 # -FetchTools downloads the pinned build-tool pack when the tools are not
 #  installed. -Offline downloads nothing and says what is missing instead.
 # -Data <folder> keeps everything the build writes in that one folder, not
@@ -10,6 +15,8 @@
 # -PrintBuildId prints the id of what this version builds, and stops.
 param(
     [string]$Rom,
+    [string]$Dx,
+    [string]$Only,
     [string]$Data,
     [switch]$Clean,
     [switch]$Launcher,
@@ -48,7 +55,9 @@ function Invoke-Logged([string]$log, [string]$exe, [string[]]$arguments) {
     }
 }
 
+if ($Only -and $Only -notin 'base', 'dx') { throw '-Only takes base or dx.' }
 $identity = Read-KeyValues (Join-Path $root 'rom_identity.txt')
+$dxIdentity = Read-KeyValues (Join-Path $root 'dx_identity.txt')
 $pins = Read-KeyValues (Join-Path $root 'framework_pins.txt')
 $framework = Join-Path $root 'gb-recompiled'
 $patch = Join-Path $root 'patches\gb-recompiled-runtime.patch'
@@ -56,8 +65,9 @@ $patch = Join-Path $root 'patches\gb-recompiled-runtime.patch'
 # What a build is made from, apart from the ROM. The launcher compares it with
 # the id in the build's stamp to tell whether a new version needs a rebuild.
 # Bump "format" when this script changes what a build produces.
-$parts = @('format=1', "framework=$($pins['gb-recompiled'])", "sdl2=$($pins['sdl2'])")
-foreach ($file in $patch, (Join-Path $root 'src\mmv_enhancements.c'), (Join-Path $root 'entry_points.txt')) {
+$parts = @('format=2', "framework=$($pins['gb-recompiled'])", "sdl2=$($pins['sdl2'])")
+foreach ($file in $patch, (Join-Path $root 'src\mmv_enhancements.c'), (Join-Path $root 'entry_points.txt'),
+                  (Join-Path $root 'entry_points_dx.txt'), (Join-Path $root 'dx_identity.txt')) {
     $parts += (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
 }
 $digest = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($parts -join ' '))
@@ -79,9 +89,10 @@ if ($Data) {
     $toolchain = Join-Path $root 'toolchain'
     $fwBuild = Join-Path $framework 'build'
 }
-$gen = Join-Path $work 'gen'
 $stamp = Join-Path $out 'launcher-build.json'
 $keptRom = Join-Path $out 'MegaManV.gb'
+$dxStamp = Join-Path $out 'launcher-build-dx.json'
+$keptDx = Join-Path $out 'MegaManVDX.gbc'
 $sdlVersion = $pins['sdl2']
 $sdlPrefix = Join-Path $deps "SDL2-$sdlVersion\x86_64-w64-mingw32"
 New-Item -ItemType Directory -Force $work, $deps | Out-Null
@@ -136,9 +147,112 @@ if ([IO.Path]::GetExtension($Rom) -ieq '.zip') {
     }
     Copy-Item -LiteralPath $Rom $romCopy -Force
 }
-# From here the build is unfinished until the stamp is written again.
-if (Test-Path $stamp) { Remove-Item $stamp }
-Step 0.02 'ROM verified'
+
+# 1b. Mega Man V DX: the player's patch applied to the ROM, else the patched ROM
+#     the last build kept.
+function Stop-WrongPatch([string]$reason) {
+    if ($Launcher) { Write-Host "wrong-input dx $reason"; exit 3 }
+    throw $reason
+}
+function Get-Sha256([byte[]]$bytes) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+}
+function Test-DxRom([string]$path) {
+    return (Get-Item -LiteralPath $path).Length -eq [int64]$dxIdentity['rom_size'] -and
+        (Get-FileHash -LiteralPath $path -Algorithm SHA1).Hash.ToLower() -eq $dxIdentity['rom_sha1']
+}
+# Applies a BPS patch to $source and returns the patched bytes.
+function Invoke-BpsPatch([byte[]]$bps, [byte[]]$source) {
+    $state = @{ at = 4 }
+    $number = {
+        $value = 0; $shift = 1
+        while ($true) {
+            $byte = $bps[$state.at]; $state.at++
+            $value += ($byte -band 0x7f) * $shift
+            if ($byte -band 0x80) { return $value }
+            $shift *= 128; $value += $shift
+        }
+    }
+    if ($bps.Length -lt 19 -or [Text.Encoding]::ASCII.GetString($bps, 0, 4) -ne 'BPS1') { throw 'The patch is not a BPS file.' }
+    $sourceSize = & $number; $targetSize = & $number
+    $metadata = & $number; $state.at += $metadata
+    if ($sourceSize -ne $source.Length) { throw 'The patch is for a different ROM.' }
+    $target = New-Object byte[] $targetSize
+    $end = $bps.Length - 12; $o = 0; $sourceAt = 0; $targetAt = 0
+    while ($state.at -lt $end) {
+        $action = & $number
+        $length = ($action -shr 2) + 1
+        switch ($action -band 3) {
+            0 { [Array]::Copy($source, $o, $target, $o, $length) }
+            1 { [Array]::Copy($bps, $state.at, $target, $o, $length); $state.at += $length }
+            2 {
+                $move = & $number
+                if ($move -band 1) { $sourceAt -= ($move -shr 1) } else { $sourceAt += ($move -shr 1) }
+                [Array]::Copy($source, $sourceAt, $target, $o, $length); $sourceAt += $length
+            }
+            3 {
+                $move = & $number
+                if ($move -band 1) { $targetAt -= ($move -shr 1) } else { $targetAt += ($move -shr 1) }
+                if ($targetAt -lt 0 -or $targetAt -ge $o) { throw 'The patch is damaged.' }
+                # The run may reach into the bytes it is writing, which repeats
+                # them: copy what is there, which doubles each time round.
+                $written = 0
+                while ($written -lt $length) {
+                    $chunk = [Math]::Min($length - $written, $o + $written - $targetAt)
+                    [Array]::Copy($target, $targetAt, $target, $o + $written, $chunk)
+                    $written += $chunk
+                }
+                $targetAt += $length
+            }
+        }
+        $o += $length
+    }
+    if ($o -ne $targetSize) { throw 'The patch is damaged.' }
+    return ,$target
+}
+$dxRom = Join-Path $work 'rom-dx.gbc'
+$buildDx = $false
+if ($Dx -and $Only -ne 'base') {
+    if (-not (Test-Path -LiteralPath $Dx -PathType Leaf)) { Stop-WrongPatch 'That file could not be opened.' }
+    $Dx = (Resolve-Path -LiteralPath $Dx).ProviderPath
+    $size = ([int]$dxIdentity['patch_size']).ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
+    $patchName = "the Mega Man World 5 DX 1.6.2 patch ($($dxIdentity['patch_name']), $size bytes)"
+    $bps = $null
+    if ([IO.Path]::GetExtension($Dx) -ieq '.zip') {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        try { $zip = [IO.Compression.ZipFile]::OpenRead($Dx) } catch { Stop-WrongPatch 'That .zip could not be read.' }
+        try {
+            foreach ($entry in $zip.Entries) {
+                if ($entry.Length -ne [int64]$dxIdentity['patch_size']) { continue }
+                $memory = New-Object IO.MemoryStream
+                $stream = $entry.Open()
+                try { $stream.CopyTo($memory) } finally { $stream.Dispose() }
+                $bytes = $memory.ToArray()
+                if ((Get-Sha256 $bytes) -eq $dxIdentity['patch_sha256']) { $bps = $bytes; break }
+            }
+        } finally { $zip.Dispose() }
+        if (-not $bps) { Stop-WrongPatch "That .zip does not hold $patchName." }
+    } else {
+        if ((Get-Item -LiteralPath $Dx).Length -eq [int64]$dxIdentity['patch_size']) { $bps = [IO.File]::ReadAllBytes($Dx) }
+        if (-not $bps -or (Get-Sha256 $bps) -ne $dxIdentity['patch_sha256']) {
+            Stop-WrongPatch "That file is not $patchName. Other versions of the patch are not supported."
+        }
+    }
+    [IO.File]::WriteAllBytes($dxRom, (Invoke-BpsPatch $bps ([IO.File]::ReadAllBytes($romCopy))))
+    if (-not (Test-DxRom $dxRom)) { throw 'Applying the DX patch did not give Mega Man World 5 DX 1.6.2.' }
+    $buildDx = $true
+} elseif ($Only -ne 'base' -and (Test-Path -LiteralPath $keptDx) -and (Test-DxRom $keptDx)) {
+    Copy-Item -LiteralPath $keptDx $dxRom -Force
+    $buildDx = $true
+} elseif ($Only -eq 'dx') {
+    throw "Choose the Mega Man World 5 DX patch ($($dxIdentity['patch_name'])) to build Mega Man V DX."
+}
+$buildBase = $Only -ne 'dx'
+# From here what is being built is unfinished until its stamp is written again.
+if ($buildBase -and (Test-Path $stamp)) { Remove-Item $stamp }
+if ($buildDx -and (Test-Path $dxStamp)) { Remove-Item $dxStamp }
+Step 0.02 $(if ($buildDx) { 'ROM and DX patch verified' } else { 'ROM verified' })
 
 # 2. Build tools: on PATH, in a build-tool pack, or downloaded on request
 function Test-Tools { -not ('cmake', 'ninja', 'clang' | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }) }
@@ -255,37 +369,53 @@ if (-not (Test-Path (Join-Path $fwBuild 'build.ninja'))) {
 }
 Invoke-Logged (Join-Path $work 'framework-build.log') 'ninja' @('-C', $fwBuild)
 
-# 5. Generate C from the ROM
-Step 0.60 'Recompiling the ROM to C'
-if (Test-Path $gen) { Remove-Item -Recurse -Force $gen }
-$genArgs = @($romCopy, '-o', $gen, '--output-prefix', 'mmv')
-foreach ($line in Get-Content (Join-Path $root 'entry_points.txt')) {
-    $entry = ($line -replace '#.*$', '').Trim()
-    if ($entry) { $genArgs += @('--add-entry-point', $entry) }
-}
-Invoke-Logged (Join-Path $work 'generate.log') $gbrecomp $genArgs
-$enhancements = (Join-Path $root 'src\mmv_enhancements.c') -replace '\\', '/'
-Add-Content (Join-Path $gen 'CMakeLists.txt') "`ntarget_sources(mmv PRIVATE `"$enhancements`")`n"
-
-# 6. Compile the game
-Step 0.65 'Compiling the game'
-$genBuild = Join-Path $gen 'build'
-Invoke-Logged (Join-Path $work 'game-configure.log') 'cmake' (@('-G', 'Ninja', '-S', $gen, '-B', $genBuild) + $toolArgs)
-Invoke-Logged (Join-Path $work 'game-build.log') 'ninja' @('-C', $genBuild)
-
-# 7. Stage the playable build. The ROM is kept beside it, so a later version
-#    can rebuild without asking for it again. The stamp is written last.
-New-Item -ItemType Directory -Force $out | Out-Null
-if (-not $Data) { New-Item -ItemType Directory -Force (Join-Path $out 'saves') | Out-Null }
-Copy-Item (Join-Path $genBuild 'mmv.exe') (Join-Path $out 'MegaManV.exe') -Force
-Copy-Item (Join-Path $sdlPrefix 'bin\SDL2.dll') $out -Force
-foreach ($dll in 'libc++.dll', 'libunwind.dll', 'libwinpthread-1.dll') {
-    $src = Join-Path (Split-Path -Parent (Get-Command clang).Source) $dll
-    if (Test-Path $src) { Copy-Item $src $out -Force }
-}
-Copy-Item $romCopy $keptRom -Force
-Remove-Item $romCopy
+# 5-7. Recompile a ROM to C, compile it and stage the playable game. The ROM is
+#      kept beside it, so a later version can rebuild without asking for it
+#      again. The stamp is written last.
 $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
-@{ version = $version; build_id = $id; rom_sha1 = $identity['sha1']; framework = $pins['gb-recompiled'] } |
-    ConvertTo-Json | Set-Content $stamp -Encoding ascii
-Step 1.0 "Done: $(Join-Path $out 'MegaManV.exe')"
+function Build-Game([hashtable]$game, [double]$from, [double]$to) {
+    $gen = Join-Path $work $game.gen
+    Step $from $game.recompile
+    if (Test-Path $gen) { Remove-Item -Recurse -Force $gen }
+    $genArgs = @($game.rom, '-o', $gen, '--output-prefix', $game.prefix)
+    foreach ($line in Get-Content (Join-Path $root $game.entries)) {
+        $entry = ($line -replace '#.*$', '').Trim()
+        if ($entry) { $genArgs += @('--add-entry-point', $entry) }
+    }
+    Invoke-Logged (Join-Path $work "$($game.gen)-generate.log") $gbrecomp $genArgs
+    $enhancements = (Join-Path $root 'src\mmv_enhancements.c') -replace '\\', '/'
+    $extra = "`ntarget_sources($($game.prefix) PRIVATE `"$enhancements`")`n"
+    if ($game.define) { $extra += "target_compile_definitions($($game.prefix) PRIVATE $($game.define))`n" }
+    Add-Content (Join-Path $gen 'CMakeLists.txt') $extra
+
+    Step ($from + ($to - $from) * 0.12) $game.compile
+    $genBuild = Join-Path $gen 'build'
+    Invoke-Logged (Join-Path $work "$($game.gen)-configure.log") 'cmake' (@('-G', 'Ninja', '-S', $gen, '-B', $genBuild) + $toolArgs)
+    Invoke-Logged (Join-Path $work "$($game.gen)-build.log") 'ninja' @('-C', $genBuild)
+
+    New-Item -ItemType Directory -Force $out | Out-Null
+    if (-not $Data) { New-Item -ItemType Directory -Force (Join-Path $out 'saves') | Out-Null }
+    Copy-Item (Join-Path $genBuild "$($game.prefix).exe") (Join-Path $out $game.exe) -Force
+    Copy-Item (Join-Path $sdlPrefix 'bin\SDL2.dll') $out -Force
+    foreach ($dll in 'libc++.dll', 'libunwind.dll', 'libwinpthread-1.dll') {
+        $src = Join-Path (Split-Path -Parent (Get-Command clang).Source) $dll
+        if (Test-Path $src) { Copy-Item $src $out -Force }
+    }
+    Copy-Item $game.rom $game.kept -Force
+    @{ version = $version; build_id = $id; rom_sha1 = $game.sha1; framework = $pins['gb-recompiled'] } |
+        ConvertTo-Json | Set-Content $game.stamp -Encoding ascii
+}
+$done = @()
+if ($buildBase) {
+    Build-Game @{ recompile = 'Recompiling the ROM to C'; compile = 'Compiling the game'; rom = $romCopy; gen = 'gen'; prefix = 'mmv'; entries = 'entry_points.txt'; define = ''
+                  exe = 'MegaManV.exe'; kept = $keptRom; stamp = $stamp; sha1 = $identity['sha1'] } 0.60 $(if ($buildDx) { 0.80 } else { 1.0 })
+    $done += Join-Path $out 'MegaManV.exe'
+}
+if ($buildDx) {
+    Build-Game @{ recompile = 'Recompiling Mega Man V DX to C'; compile = 'Compiling Mega Man V DX'; rom = $dxRom; gen = 'gen-dx'; prefix = 'mmvdx'; entries = 'entry_points_dx.txt'; define = 'MMV_DX=1'
+                  exe = 'MegaManVDX.exe'; kept = $keptDx; stamp = $dxStamp; sha1 = $dxIdentity['rom_sha1'] } $(if ($buildBase) { 0.80 } else { 0.60 }) 1.0
+    $done += Join-Path $out 'MegaManVDX.exe'
+    Remove-Item $dxRom
+}
+Remove-Item $romCopy
+Step 1.0 "Done: $($done -join ', ')"
