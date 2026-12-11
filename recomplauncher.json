@@ -13,58 +13,109 @@
       "dumps": [{"name": "USA", "size": 524288, "crc32": "72e6d21d"}]
     }
   ],
-  "start": {"program": ["scripts/launcher_play.cmd"]},
+  "start": {"program": ["MegaManVRecomp.exe"], "args": ["--play"]},
   "prepare": {
-    "program": ["scripts/launcher_prepare.cmd"],
-    "args": ["{input:game}"],
+    "program": ["MegaManVRecomp.exe"],
+    "args": ["--prepare", "--game={input:game}"],
     "label": "Build the game from your ROM",
-    "done": ["{install}/build/launcher-build.json"]
+    "keeps_copy": true,
+    "done": ["{data}/build/MegaManV.exe", "{data}/build/launcher-build.json"],
+    "options": [
+      {
+        "id": "build_tools",
+        "label": "Download the build tools",
+        "note": "About 210 MB (clang, CMake, Ninja and SDL2), fetched once if this PC doesn't have them. The game is built with them.",
+        "os": ["windows"],
+        "args": ["--fetch-tools"]
+      }
+    ]
   },
-  "saves": ["{install}/build/saves"],
+  "saves": ["{data}/saves"],
   "folders": {
-    "game": [{"path": "{install}/build"}],
-    "saves": [{"path": "{install}/build/saves"}],
-    "logs": [{"path": "{install}/work"}]
+    "game": [{"path": "{data}/build"}],
+    "saves": [{"path": "{data}/saves"}],
+    "logs": [{"path": "{data}/logs"}],
+    "data": [{"path": "{data}"}]
   },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{"path": "{data}/settings/runtime_prefs.ini"}],
+      "new": {"enhance.no_sprite_flicker": "1", "enhance.no_slowdown": "1"}
+    },
+    {
+      "id": "launcher",
+      "format": "ini",
+      "file": [{"path": "{data}/settings/launcher.ini"}],
+      "new": {"autosave": "1"}
+    }
+  ],
   "settings": [
     {
       "id": "flicker",
       "label": "No sprite flicker",
       "group": "Enhancements",
       "help": "Draws every sprite on a scanline, not only the first ten the hardware allows.",
-      "in": "args",
       "choices": [
-        {"label": "In-game setting", "args": []},
-        {"label": "On", "args": ["--flicker-fix-on"]},
-        {"label": "Off", "args": ["--flicker-fix-off"]}
-      ]
+        {"label": "On", "set": {"enhance.no_sprite_flicker": "1"}},
+        {"label": "Off", "set": {"enhance.no_sprite_flicker": "0"}}
+      ],
+      "defaults": {"enhance.no_sprite_flicker": "1"}
     },
     {
       "id": "slowdown",
       "label": "No slowdown",
       "group": "Enhancements",
       "help": "Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.",
-      "in": "args",
       "choices": [
-        {"label": "In-game setting", "args": []},
-        {"label": "On", "args": ["--slowdown-fix-on"]},
-        {"label": "Off", "args": ["--slowdown-fix-off"]}
-      ]
+        {"label": "On", "set": {"enhance.no_slowdown": "1"}},
+        {"label": "Off", "set": {"enhance.no_slowdown": "0"}}
+      ],
+      "defaults": {"enhance.no_slowdown": "1"}
     },
     {
       "id": "autosave",
       "label": "Automatic save",
       "group": "Enhancements",
       "help": "Saves progress as it changes and fills in the password screen for you.",
+      "in": "launcher",
+      "choices": [
+        {"label": "On", "set": {"autosave": "1"}},
+        {"label": "Off", "set": {"autosave": "0"}}
+      ],
+      "defaults": {"autosave": "1"}
+    },
+    {
+      "id": "window",
+      "label": "Window mode",
+      "group": "Display",
+      "help": "Automatic opens in full screen in Big Picture mode and in a window on the desktop.",
       "in": "args",
       "choices": [
-        {"label": "On", "args": []},
-        {"label": "Off", "args": ["--autosave-off"]}
+        {"label": "Automatic", "args": []},
+        {"label": "Windowed", "args": ["--windowed"]},
+        {"label": "Fullscreen", "args": ["--fullscreen"]}
       ]
     }
   ],
   "actions": [
     {"id": "saves", "label": "Open saves", "open": "saves"},
-    {"id": "logs", "label": "Open build logs", "open": "logs"}
-  ]
+    {"id": "logs", "label": "Open logs", "open": "logs"},
+    {
+      "id": "cache",
+      "label": "Clear build tools",
+      "help": "About 1 GB of downloaded build tools and build files. The game plays without them. They are downloaded again when a new version needs a rebuild.",
+      "clear": "data/cache"
+    }
+  ],
+  "exit_codes": {
+    "64": "The game hasn't been built yet. Set it up with your ROM first.",
+    "65": "The built game could not be started. Set it up again to rebuild it.",
+    "66": "The game's folder has letters this PC can't pass on to the game. Move the game to a library folder with a plain name."
+  },
+  "looks": {
+    "allowed": false,
+    "reason": "The game is built from your ROM and runs as a separate program."
+  }
 }
