@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/desmou/MMVRecomp?include_prereleases&label=release&color=blue)](https://github.com/desmou/MMVRecomp/releases)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 
-**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch and automatic save. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.2.0 release notes](release/notes-0.2.0.md)
+**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch and automatic save. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.3.0 release notes](release/notes-0.3.0.md)
 
 > **Mega Man V (USA) ROM required.** Use `Mega Man V (USA) (SGB Enhanced).gb`, 524,288 bytes, CRC32 `72e6d21d`, SHA-1 `9a7da0e4d3f49e4a0b94e85cd64e28a687d81260`. The download contains no game data and no code generated from it. The launcher builds the game on your computer from your own copy.
 
@@ -16,7 +16,7 @@ A 64-bit Intel or AMD PC running Windows 10 or later, a writable folder with abo
 ## Set it up
 
 1. Extract the download into a writable folder with a short path, such as `C:\Games`.
-2. Open **MegaManVRecomp** and click **Choose ROM…**. The launcher checks that the file is the USA release.
+2. Open **MegaManVRecomp** and click **Choose ROM…**. The launcher checks that the file is the USA release. A `.zip` that holds the ROM works too.
 3. Wait for the build. The first one downloads about 210 MB of build tools and SDL2, and takes a few minutes. Later builds take about a minute.
 4. Click **Play**.
 
@@ -33,9 +33,42 @@ Saves are in `build\saves`. If a build fails, **Build & saves → Open build log
 
 The launcher is not signed, so Windows may show a SmartScreen prompt the first time you open it.
 
-The built game embeds your ROM, so do not share the `build` or `work` folders.
+The built game embeds your ROM, and the `build` folder keeps a copy of it for later rebuilds, so do not share the `build` or `work` folders.
 
-**Using RecompLauncher.** Extract the download to a library folder, keeping `recomplauncher.json` beside **MegaManVRecomp**. In RecompLauncher, enable **Settings → Developers → Developer tools**, then choose **Add a build** and select that folder. In Easy Setup, choose your ROM and start the build. The game page offers the three enhancement settings. This has been tested by running the setup and start steps directly, not inside RecompLauncher.
+### RecompLauncher
+
+Every download has a `recomplauncher.json` beside **MegaManVRecomp**, so [RecompLauncher](https://recomplauncher.com) can install the game, ask for your ROM, build it and start it. The game's page there has the enhancement switches and the window mode. Setup has one tick, **Download the build tools**: leave it on unless CMake, Ninja and clang are already on your PATH.
+
+Under RecompLauncher everything the game and its setup write goes in the game's `recompdata` folder, described in [One data folder](#one-data-folder). **Clear build tools** on the game's page frees about 1 GB; the game still plays, and the tools are downloaded again when a new version needs a rebuild.
+
+To try it before the project is listed, enable **Settings → Developers → Developer tools** in RecompLauncher, choose **Add a build** and select the extracted folder.
+
+This has been tested by running the setup and play steps with the arguments and environment RecompLauncher gives them, not inside RecompLauncher.
+
+### Without a window
+
+```text
+MegaManVRecomp.exe --prepare [--game=<ROM or .zip>] [--fetch-tools] [--rebuild]
+MegaManVRecomp.exe --play [--fullscreen|--windowed] [options for the game]
+```
+
+`--prepare` builds with no window and prints `progress <0..1> <text>` lines. When the game is already built from this version it prints `progress 1 Already built` and stops. Without `--game` it builds from the ROM the last build kept. It downloads the build tools and SDL2 only with `--fetch-tools`. A file that is not the right ROM gets `wrong-input game <reason>` and exit code 3.
+
+`--play` starts the game, waits for it and returns its exit code. Its own codes are 64 (not built yet), 65 (the game could not be started) and 66 (the folder's name has letters the PC cannot pass on to the game). When `RECOMPLAUNCHER_MODE` is `bigpicture` the game opens in full screen unless `--windowed` says otherwise.
+
+### One data folder
+
+`--data <folder>` on any of the launcher's command lines, or the `RECOMPLAUNCHER_DATA` or `MMV_DATA_DIR` environment variable, names one folder for everything the launcher and the game write:
+
+| In the data folder | Contents |
+| --- | --- |
+| `build` | The built game, the copy of your ROM it was built from, and `launcher-build.json` |
+| `saves` | `MegaManV.autosave` and save states |
+| `settings` | `runtime_prefs.ini` (the game's F10 settings and key bindings) and `launcher.ini` (Automatic save) |
+| `logs` | `build.log` from the last build; `game.log` from the last run, with the two before it |
+| `cache` | Downloaded build tools, SDL2 and build files. Safe to delete |
+
+Without one, the launcher keeps the 0.2.0 layout: `build`, `work`, `deps` and `toolchain` beside it, saves in `build\saves`, and the settings in `%APPDATA%\MegaManVRecomp`.
 
 ## Build from source
 
@@ -47,7 +80,7 @@ cd MMVRecomp
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -FetchTools -Rom "C:\path\to\Mega Man V (USA) (SGB Enhanced).gb"
 ```
 
-The script checks the ROM, fetches GB Recompiled and SDL2 at the versions in `framework_pins.txt`, applies this project's runtime patch, translates the ROM to C, compiles it, and writes the game to `build\MegaManV.exe`. Every download is checked against a pinned SHA-256. Without `-Rom` it uses the first `.gb` file in this folder or its parent.
+The script checks the ROM, fetches GB Recompiled and SDL2 at the versions in `framework_pins.txt`, applies this project's runtime patch, translates the ROM to C, compiles it, and writes the game to `build\MegaManV.exe`. Every download is checked against a pinned SHA-256. `-Rom` takes the `.gb` file or a `.zip` that holds it. Without `-Rom` the script uses the copy the last build kept, else the first `.gb` file in this folder or its parent.
 
 Start the game with `scripts\launcher_play.cmd`, which keeps saves in `build\saves`. If you start `build\MegaManV.exe` directly, saves go beside it.
 
@@ -82,7 +115,7 @@ Automatic save stores exactly what a password stores: bosses beaten, items and P
 
 With all three off, the game behaves exactly as the unmodified recompilation.
 
-The launcher's first two switches edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it.
+The launcher's first two switches edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
 
 ## Test
 
@@ -106,8 +139,9 @@ The script runs four headless checks and compares frame hashes:
 - Quick-switch has not been tried during a boss fight or in the final stages.
 - The settings checkboxes and the new key and controller bindings compile and load but have not been exercised by hand.
 - The launcher's build, rebuild, settings and Play steps are tested, including on a folder with no build tools installed. Its file dialog is the standard Windows one and was not driven by the tests.
-- RecompLauncher setup has been tested by running its setup and start steps directly. It has not been tested inside RecompLauncher.
-- Windows x64 only.
+- `recomplauncher.json` passes RecompLauncher's schema. The setup and play steps are tested with the arguments and environment RecompLauncher gives them: a wrong file, a zipped ROM, a build that is already current, a rebuild without the ROM after a new version, a setup that was cancelled halfway, and the settings files. None of it has been tested inside RecompLauncher.
+- With a data folder, the game reads its settings from that folder; this is tested. Writing them there from the F10 menu uses the same path and has not been exercised by hand.
+- Windows x64 only. Setup needs Windows PowerShell, so it is not expected to work through Proton or Wine on Linux; that is untested.
 - Super Game Boy borders and palettes are not shown. The game runs as on an original Game Boy.
 
 ## How the enhancements work
@@ -127,7 +161,8 @@ Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOW
 | `src/mmv_enhancements.c` | Weapon quick-switch and automatic save |
 | `patches/` | Runtime patch applied to GB Recompiled at build time, with the upstream license |
 | `tests/` | Input routes, expected frame hashes and a sample save |
-| `recomplauncher.json`, `scripts/launcher_*` | RecompLauncher profile, with its setup and start steps |
+| `recomplauncher.json` | RecompLauncher profile; its setup and play steps are the launcher's `--prepare` and `--play` |
+| `scripts/launcher_play.cmd` | Starts a game built from a source checkout |
 | `release/` | Release notes |
 | `entry_points.txt` | Extra code entry points for the analyzer |
 | `framework_pins.txt` | Pinned gb-recompiled commit and SDL2 version |
