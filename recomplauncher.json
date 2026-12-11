@@ -19,12 +19,28 @@
       "label": "Mega Man World 5 DX patch: mmw5dx_v1_6_2.bps",
       "help": "Optional. Adds Mega Man V DX, the Game Boy Color colorization by Kensu William and Marc Max. Download their patch from marcrobledo.com and choose the .bps file.",
       "formats": [{"type": "file", "extensions": ["bps"]}]
+    },
+    {
+      "id": "buster",
+      "role": "other",
+      "optional": true,
+      "label": "Mega Buster Restoration patch for Mega Man V: switch_buster_v201.ips",
+      "help": "Optional. Adds Mega Buster Restoration 2.0.1 by Tony Jih (tonyjih), with the Mega Buster Mk II icon and fully charged shot palette by Kensuyjin33. Download the patch from tonyjih's Mega-Man-World-5-Mega-Buster-Restoration releases on GitHub and choose the .ips file.",
+      "formats": [{"type": "file", "extensions": ["ips"]}]
+    },
+    {
+      "id": "busterdx",
+      "role": "other",
+      "optional": true,
+      "label": "Mega Buster Restoration patch for Mega Man V DX: switch_buster_dx_v201.ips",
+      "help": "Optional. The same hack by Tony Jih (tonyjih) for Mega Man V DX. It needs the Mega Man World 5 DX patch as well.",
+      "formats": [{"type": "file", "extensions": ["ips"]}]
     }
   ],
   "start": {"program": ["MegaManVRecomp.exe"], "args": ["--play"]},
   "prepare": {
     "program": ["MegaManVRecomp.exe"],
-    "args": ["--prepare", "--game={input:game}", "--dx={input:dx}"],
+    "args": ["--prepare", "--game={input:game}", "--dx={input:dx}", "--buster={input:buster}", "--buster-dx={input:busterdx}"],
     "label": "Build the game from your ROM",
     "keeps_copy": true,
     "done": ["{data}/build/MegaManV.exe", "{data}/build/launcher-build.json"],
@@ -56,7 +72,7 @@
       "id": "launcher",
       "format": "ini",
       "file": [{"path": "{data}/settings/launcher.ini"}],
-      "new": {"autosave": "1", "dx": "0"}
+      "new": {"autosave": "1", "dx": "0", "buster": "0"}
     }
   ],
   "settings": [
@@ -71,6 +87,18 @@
         {"label": "Mega Man V DX", "set": {"dx": "1"}}
       ],
       "defaults": {"dx": "0"}
+    },
+    {
+      "id": "buster",
+      "label": "Mega Buster",
+      "group": "Game",
+      "help": "Mega Buster Restoration by Tony Jih (tonyjih): buy the Mega Buster Mk II in Dr. Light's Laboratory, then press Select on the pause menu to switch between the Mega Arm and the Mega Buster. It needs the patch for the Version you play, added in setup under Add-ons.",
+      "in": "launcher",
+      "choices": [
+        {"label": "Off", "set": {"buster": "0"}},
+        {"label": "On", "set": {"buster": "1"}}
+      ],
+      "defaults": {"buster": "0"}
     },
     {
       "id": "flicker",
@@ -133,7 +161,8 @@
     "64": "The game hasn't been built yet. Set it up with your ROM first.",
     "65": "The built game could not be started. Set it up again to rebuild it.",
     "66": "The game's folder has letters this PC can't pass on to the game. Move the game to a library folder with a plain name.",
-    "67": "Mega Man V DX isn't set up yet. Add the Mega Man World 5 DX patch in setup, under Add-ons, or set Version back to Mega Man V."
+    "67": "Mega Man V DX isn't set up yet. Add the Mega Man World 5 DX patch in setup, under Add-ons, or set Version back to Mega Man V.",
+    "68": "Mega Buster Restoration isn't set up for this Version yet. Add its patch in setup, under Add-ons (switch_buster_v201.ips for Mega Man V, switch_buster_dx_v201.ips for Mega Man V DX), or turn Mega Buster off."
   },
   "looks": {
     "allowed": false,
