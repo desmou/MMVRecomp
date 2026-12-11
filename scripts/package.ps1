@@ -58,8 +58,9 @@ END
 $resource = Join-Path $work 'launcher.res.o'
 Invoke-Tool 'windres' @((Join-Path $work 'launcher.rc'), '-O', 'coff', '-o', $resource)
 $launcher = Join-Path $stage 'MegaManVRecomp.exe'
-Invoke-Tool 'clang++' @('-std=c++17', '-O2', '-Wall', '-municode', '-mwindows', '-static', (Join-Path $root 'launcher\launcher.cpp'), $resource,
-    '-o', $launcher, '-lcomctl32', '-lcomdlg32', '-lshell32', '-lbcrypt', '-lgdi32')
+Invoke-Tool 'clang++' @('-std=c++17', '-O2', '-Wall', '-municode', '-mwindows', '-static',
+    (Join-Path $root 'launcher\launcher.cpp'), (Join-Path $root 'launcher\view.cpp'), $resource, '-o', $launcher,
+    '-lgdiplus', '-ldwmapi', '-luxtheme', '-lcomctl32', '-lcomdlg32', '-lshell32', '-lole32', '-luuid', '-lbcrypt', '-lgdi32')
 
 # 2. This project's tracked files
 $files = git -C $root ls-files

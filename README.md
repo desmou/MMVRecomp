@@ -20,7 +20,16 @@ A 64-bit Intel or AMD PC running Windows 10 or later, a writable folder with abo
 3. Wait for the build. The first one downloads about 210 MB of build tools and SDL2, and takes a few minutes. Later builds take about a minute.
 4. Click **Play**.
 
-After that, open **MegaManVRecomp** and click **Play**. Saves are in `build\saves`; **Open saves folder** shows them. If a build fails, **Open build log** shows why.
+After that, open **MegaManVRecomp** and click **Play**. The launcher has four pages:
+
+| Page | What it holds |
+| --- | --- |
+| Home | The current state and the build's progress. |
+| Enhancements | Switches for No sprite flicker, No slowdown and Automatic save. |
+| Controls | The default keyboard and controller bindings. |
+| Build & saves | Choose a different ROM, rebuild, open the build log, open the saves folder. |
+
+Saves are in `build\saves`. If a build fails, **Build & saves → Open build log** shows why.
 
 The launcher is not signed, so Windows may show a SmartScreen prompt the first time you open it.
 
@@ -64,14 +73,16 @@ Controllers work without setup. The shoulder buttons switch weapons.
 
 | Enhancement | What it does | Turn it off |
 | --- | --- | --- |
-| No sprite flicker | Draws every sprite on a scanline, not only the first ten the hardware allows. | Settings (F10) |
-| No slowdown | When the game is still working on a frame as the screen finishes drawing, hardware time is held until it is done, so the frame is not dropped. Loading between scenes is also shorter. | Settings (F10) |
+| No sprite flicker | Draws every sprite on a scanline, not only the first ten the hardware allows. | Launcher, or F10 during play |
+| No slowdown | When the game is still working on a frame as the screen finishes drawing, hardware time is held until it is done, so the frame is not dropped. Loading between scenes is also shorter. | Launcher, or F10 during play |
 | Weapon quick-switch | Previous / next weapon selects the next weapon you own without opening the menu. It works whenever the game would let you open the weapon menu. | Do not press it |
-| Automatic save | Progress is written to `MegaManV.autosave` in the save folder as it changes. To continue, choose **PASS WORD** on the title screen: the grid is already filled in, so press Start. | Set `MMV_AUTOSAVE=0` |
+| Automatic save | Progress is written to `MegaManV.autosave` in the save folder as it changes. To continue, choose **PASS WORD** on the title screen: the grid is already filled in, so press Start. | Launcher, or set `MMV_AUTOSAVE=0` |
 
 Automatic save stores exactly what a password stores: bosses beaten, items and P-chips. It does not store your position inside a stage; use save states (F5 / F8) for that. If a new game overwrites a save with more bosses beaten, the old one is kept as `MegaManV.autosave.bak`.
 
-With both settings off and `MMV_AUTOSAVE=0`, the game behaves exactly as the unmodified recompilation.
+With all three off, the game behaves exactly as the unmodified recompilation.
+
+The launcher's first two switches edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it.
 
 ## Test
 
@@ -94,7 +105,7 @@ The script runs four headless checks and compares frame hashes:
 - No scene with more than ten sprites on a line, and no slowdown during action, has been captured yet, so those two enhancements are verified by construction and on loading screens, not in a busy fight.
 - Quick-switch has not been tried during a boss fight or in the final stages.
 - The settings checkboxes and the new key and controller bindings compile and load but have not been exercised by hand.
-- The launcher's build, rebuild and Play steps are tested, including on a folder with no build tools installed. Its file dialog is the standard Windows one and was not driven by the tests.
+- The launcher's build, rebuild, settings and Play steps are tested, including on a folder with no build tools installed. Its file dialog is the standard Windows one and was not driven by the tests.
 - RecompLauncher setup has been tested by running its setup and start steps directly. It has not been tested inside RecompLauncher.
 - Windows x64 only.
 - Super Game Boy borders and palettes are not shown. The game runs as on an original Game Boy.
@@ -112,7 +123,7 @@ Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOW
 | `scripts/build.ps1` | Builds the game from a ROM |
 | `scripts/test.ps1` | Frame-hash regression tests |
 | `scripts/package.ps1` | Builds the launcher and the release download |
-| `launcher/` | The launcher's source, manifest and icon |
+| `launcher/` | The launcher's source, manifest, icon and icon script |
 | `src/mmv_enhancements.c` | Weapon quick-switch and automatic save |
 | `patches/` | Runtime patch applied to GB Recompiled at build time, with the upstream license |
 | `tests/` | Input routes, expected frame hashes and a sample save |

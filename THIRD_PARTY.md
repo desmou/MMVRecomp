@@ -3,6 +3,7 @@
 | Component | How this project uses it | Upstream |
 | --- | --- | --- |
 | GB Recompiled by arcanite24 | The recompiler and the Game Boy runtime. The build fetches it at commit `9150f87` and applies `patches/gb-recompiled-runtime.patch`. GB Recompiled uses the MIT license. The lines the patch adds are this project's and use GPL-3.0-only; the upstream lines it quotes remain under the MIT license, whose notice is kept in `patches/LICENSE.gb-recompiled`. | [Source](https://github.com/arcanite24/gb-recompiled/tree/9150f87d82fa98abcb6ea22329170463f9702eb8) · [Included license](patches/LICENSE.gb-recompiled) |
+| Command Mission Recomp launcher | The launcher's layout, palette, owner-drawn controls and icon script are adapted from it. GPL-3.0-only. The artwork here is drawn from shapes in `launcher/view.cpp`; no game art is used. | [Source](https://github.com/desmou/MMXCMRecomp) |
 | Dear ImGui | GB Recompiled vendors it for the settings menu. MIT license. | [Source](https://github.com/ocornut/imgui) |
 | SDL2 2.32.10 | Windowing, input and audio. The build downloads the official MinGW development package, and the built game loads `SDL2.dll`. zlib license. | [SDL licensing](https://www.libsdl.org/license.php) |
 | LLVM runtime libraries | A locally built game loads `libc++.dll`, `libunwind.dll` and `libwinpthread-1.dll` copied from the compiler that built it. | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) |

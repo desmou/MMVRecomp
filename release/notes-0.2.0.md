@@ -16,7 +16,7 @@ The launcher is not signed, so Windows may show a SmartScreen prompt the first t
 
 ## What is new
 
-- **Launcher.** It checks your ROM, builds the game with a progress bar, and starts it. It also rebuilds after an update and opens your saves folder and the build log.
+- **Launcher.** It checks your ROM, builds the game with a progress bar, and starts it. It has pages for the enhancement switches, the default controls, and rebuilding, the build log and your saves folder. It shares its look with the Command Mission Recomp launcher.
 - **Build tools are fetched for you.** When CMake, Ninja and clang are not installed, setup downloads a pinned build-tool pack into the game's own `toolchain` folder. Git is no longer needed.
 - **Checked downloads.** The build tools and SDL2 are verified against pinned SHA-256 checksums.
 - The download carries GB Recompiled's source with this project's patch already applied.
