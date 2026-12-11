@@ -3,9 +3,13 @@
 //
 // Mega Man V Recomp launcher. Asks for the player's ROM, runs
 // scripts\build.ps1 to build the game from it, and starts the game.
-//   MegaManVRecomp.exe                  window
-//   MegaManVRecomp.exe --prepare <rom>  build without a window; prints progress lines
-//   MegaManVRecomp.exe --play [args]    start the built game
+//   MegaManVRecomp.exe            window
+//   MegaManVRecomp.exe --prepare [--game=<rom>] [--fetch-tools] [--rebuild]
+//                                 build without a window; prints progress lines
+//   MegaManVRecomp.exe --play [--fullscreen|--windowed] [args for the game]
+//                                 start the built game and wait for it
+// --data <folder>, RECOMPLAUNCHER_DATA or MMV_DATA_DIR names one folder for
+// everything this program and the game write: build, saves, settings, logs, cache.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <bcrypt.h>
@@ -27,6 +31,9 @@ namespace {
 
 const UINT WM_BUILD_PROGRESS = WM_APP + 1;  // wParam: permille, lParam: new std::wstring*
 const UINT WM_BUILD_DONE = WM_APP + 2;      // wParam: exit code, lParam: new std::wstring* (last message)
+const UINT WM_GAME_DONE = WM_APP + 3;       // wParam: the game's exit code
+// Exit codes of this program; recomplauncher.json explains the last three to the player.
+enum { EXIT_FAILED = 1, EXIT_USAGE = 2, EXIT_WRONG_ROM = 3, EXIT_NOT_BUILT = 64, EXIT_NO_START = 65, EXIT_BAD_FOLDER = 66 };
 const DWORD ROM_SIZE = 524288;
 namespace view = launcher_view;
 using view::Page;
@@ -34,8 +41,11 @@ using view::Stage;
 enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE };
 const wchar_t guide_url[] = L"https://github.com/desmou/MMVRecomp#set-it-up";
 
-fs::path root, build_dir, game_exe, stamp_file, rom_note, log_file, game_prefs, launcher_prefs;
-std::wstring version, expected_sha1;
+// data_dir is empty unless a launcher named one folder for everything.
+fs::path root, data_dir, build_dir, saves_dir, game_exe, stamp_file, kept_rom, log_file, game_prefs, launcher_prefs;
+std::wstring version, build_id, expected_sha1;
+bool under_recomplauncher = false;
+int window_exit_code = 0;
 HWND window, status, primary, secondary, flicker, slowdown, autosave, rom_button, rebuild_button, log_button, saves_button;
 Stage stage = Stage::NeedRom;
 HANDLE build_job = nullptr;
@@ -116,12 +126,16 @@ std::wstring sha1_of(const fs::path& path) {
     return hex;
 }
 
+bool is_zip(const fs::path& file) { return _wcsicmp(file.extension().c_str(), L".zip") == 0; }
+
 // Empty when the file is the supported ROM; otherwise what is wrong with it.
+// What a .zip holds is checked by the build, which takes the ROM out of it.
 std::wstring rom_problem(const fs::path& rom) {
     std::error_code error;
     if (!fs::is_regular_file(rom, error)) return L"That file could not be opened.";
+    if (is_zip(rom)) return {};
     if (fs::file_size(rom, error) != ROM_SIZE)
-        return L"That file is not Mega Man V (USA). The ROM is exactly 524,288 bytes; a zipped ROM must be extracted first.";
+        return L"That file is not Mega Man V (USA). The ROM is exactly 524,288 bytes; a .7z or .rar must be extracted first.";
     if (sha1_of(rom) != expected_sha1)
         return L"That file is not the supported ROM. Use Mega Man V (USA) (SGB Enhanced), CRC32 72e6d21d.";
     return {};
@@ -132,24 +146,32 @@ bool game_built() {
     return fs::is_regular_file(game_exe, error) && fs::is_regular_file(stamp_file, error);
 }
 
-bool build_current() { return widen(json_string(read_text(stamp_file), "version")) == version; }
+// Built from what this version builds from: scripts\build.ps1 writes the id into the stamp.
+bool build_current() { return widen(json_string(read_text(stamp_file), "build_id")) == build_id; }
 
+// The ROM the last build kept beside the game, for a rebuild that does not ask again.
 fs::path remembered_rom() {
-    fs::path rom = widen(trim(read_text(rom_note)));
     std::error_code error;
-    return (!rom.empty() && fs::is_regular_file(rom, error)) ? rom : fs::path();
+    return fs::is_regular_file(kept_rom, error) ? kept_rom : fs::path();
+}
+
+std::wstring env(const wchar_t* name) {
+    wchar_t value[2048];
+    DWORD size = GetEnvironmentVariableW(name, value, 2048);
+    return (size > 0 && size < 2048) ? std::wstring(value, size) : std::wstring();
 }
 
 std::wstring quoted(const std::wstring& text) { return L"\"" + text + L"\""; }
 
-// Starts a process, optionally with its output on a pipe. Returns the process handle.
-HANDLE start(std::wstring command, const fs::path& directory, HANDLE* output, bool hidden) {
+// Starts a process, optionally with its output on a pipe (output) or in a file
+// (log, which is closed here). Returns the process handle.
+HANDLE start(std::wstring command, const fs::path& directory, HANDLE* output, HANDLE log, bool hidden, bool in_job) {
     SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
     STARTUPINFOW startup{sizeof startup};
-    HANDLE write_end = nullptr, null_input = nullptr;
-    if (output) {
-        if (!CreatePipe(output, &write_end, &inherit, 0)) return nullptr;
-        SetHandleInformation(*output, HANDLE_FLAG_INHERIT, 0);
+    HANDLE write_end = log, null_input = nullptr;
+    if (output && !CreatePipe(output, &write_end, &inherit, 0)) return nullptr;
+    if (output) SetHandleInformation(*output, HANDLE_FLAG_INHERIT, 0);
+    if (write_end) {
         null_input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
         startup.dwFlags = STARTF_USESTDHANDLES;
         startup.hStdInput = null_input;
@@ -157,7 +179,7 @@ HANDLE start(std::wstring command, const fs::path& directory, HANDLE* output, bo
         startup.hStdError = write_end;
     }
     PROCESS_INFORMATION process{};
-    BOOL ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, output != nullptr,
+    BOOL ok = CreateProcessW(nullptr, command.data(), nullptr, nullptr, write_end != nullptr,
                              (hidden ? CREATE_NO_WINDOW : 0) | CREATE_SUSPENDED, nullptr, directory.c_str(), &startup, &process);
     if (write_end) CloseHandle(write_end);
     if (null_input) CloseHandle(null_input);
@@ -165,29 +187,34 @@ HANDLE start(std::wstring command, const fs::path& directory, HANDLE* output, bo
         if (output) CloseHandle(*output);
         return nullptr;
     }
-    if (hidden && build_job) AssignProcessToJobObject(build_job, process.hProcess);
+    if (in_job && build_job) AssignProcessToJobObject(build_job, process.hProcess);
     ResumeThread(process.hThread);
     CloseHandle(process.hThread);
     return process.hProcess;
 }
 
-std::wstring build_command(const fs::path& rom) {
+// An empty rom builds from the copy the last build kept. Without fetch, nothing is downloaded.
+std::wstring build_command(const fs::path& rom, bool fetch) {
     wchar_t system[MAX_PATH];
     GetSystemDirectoryW(system, MAX_PATH);
-    return quoted(std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe") +
-           L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + quoted((root / L"scripts" / L"build.ps1").wstring()) +
-           L" -Launcher -FetchTools -Rom " + quoted(rom.wstring());
+    std::wstring command = quoted(std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe") +
+                           L" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " +
+                           quoted((root / L"scripts" / L"build.ps1").wstring()) + L" -Launcher " + (fetch ? L"-FetchTools" : L"-Offline");
+    if (!data_dir.empty()) command += L" -Data " + quoted(data_dir.wstring());
+    if (!rom.empty()) command += L" -Rom " + quoted(rom.wstring());
+    return command;
 }
 
-// Runs the build and reports each output line. Returns the exit code and the last plain message.
-template <typename Report>
-DWORD run_build(const fs::path& rom, std::wstring& last_message, Report report) {
+// Runs the build. report gets each progress line and said every other line.
+// Returns the exit code, with the reason for a failure in last_message.
+template <typename Report, typename Said>
+DWORD run_build(const fs::path& rom, bool fetch, std::wstring& last_message, Report report, Said said) {
     std::error_code error;
     fs::create_directories(log_file.parent_path(), error);
     std::ofstream log(log_file, std::ios::binary | std::ios::trunc);
     HANDLE output = nullptr;
-    HANDLE process = start(build_command(rom), root, &output, true);
-    if (!process) { last_message = L"Windows PowerShell could not be started."; return 1; }
+    HANDLE process = start(build_command(rom, fetch), root, &output, nullptr, true, true);
+    if (!process) { last_message = L"Windows PowerShell could not be started."; return EXIT_FAILED; }
     std::string pending;
     char block[4096];
     DWORD got = 0;
@@ -202,6 +229,10 @@ DWORD run_build(const fs::path& rom, std::wstring& last_message, Report report) 
             report((int)(fraction * 1000), widen(space == std::string::npos ? "" : line.substr(space + 1)));
         } else if (line.rfind("error ", 0) == 0) {
             last_message = widen(line.substr(6));
+        } else {
+            // "wrong-input game <reason>": the ROM is not the right one.
+            if (line.rfind("wrong-input game ", 0) == 0) last_message = widen(line.substr(17));
+            said(widen(line));
         }
     };
     while (ReadFile(output, block, sizeof block, &got, nullptr) && got) {
@@ -218,20 +249,38 @@ DWORD run_build(const fs::path& rom, std::wstring& last_message, Report report) 
     DWORD code = 1;
     GetExitCodeProcess(process, &code);
     CloseHandle(process);
-    if (code == 0) {
-        std::ofstream(rom_note, std::ios::binary | std::ios::trunc) << narrow(rom.wstring());
-    }
     return code;
 }
 
-bool play(const std::wstring& extra) {
+// The game reads its command line and environment in the PC's ANSI code page,
+// so a folder with letters outside it cannot be named to the game.
+bool passable(const fs::path& path) {
+    if (GetACP() == CP_UTF8) return true;
+    BOOL lost = FALSE;
+    const std::wstring& text = path.native();
+    WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, text.data(), (int)text.size(), nullptr, 0, nullptr, &lost);
+    return !lost;
+}
+
+// Starts the game and returns its process. Folders are named from the working
+// folder, so the command line stays plain whatever the folder is called.
+// tied: the game ends with this program, for a caller that waits for it.
+HANDLE play(const std::wstring& extra, bool tied) {
     std::error_code error;
-    fs::create_directories(build_dir / L"saves", error);
-    std::wstring command = quoted(game_exe.wstring()) + L" --save-dir " + quoted((build_dir / L"saves").wstring()) + extra;
-    HANDLE process = start(command, build_dir, nullptr, false);
-    if (!process) return false;
-    CloseHandle(process);
-    return true;
+    fs::create_directories(saves_dir, error);
+    HANDLE log = nullptr;
+    if (!data_dir.empty()) {
+        // What the game prints goes to a log per run, the last three kept: game.log is the newest.
+        const fs::path logs = data_dir / L"logs";
+        fs::create_directories(logs, error);
+        MoveFileExW((logs / L"game.1.log").c_str(), (logs / L"game.2.log").c_str(), MOVEFILE_REPLACE_EXISTING);
+        MoveFileExW((logs / L"game.log").c_str(), (logs / L"game.1.log").c_str(), MOVEFILE_REPLACE_EXISTING);
+        SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
+        log = CreateFileW((logs / L"game.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, &inherit, CREATE_ALWAYS,
+                          FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (log == INVALID_HANDLE_VALUE) log = nullptr;
+    }
+    return start(quoted(game_exe.wstring()) + L" --save-dir saves" + extra, saves_dir.parent_path(), nullptr, log, false, tied);
 }
 
 // Settings. "No sprite flicker" and "No slowdown" live in the game's own
@@ -270,11 +319,28 @@ void store_setting(const fs::path& file, const std::string& key, bool value) {
     MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
-bool start_game(const std::wstring& extra) {
+HANDLE start_game(const std::wstring& extra, bool tied) {
     // An explicit MMV_AUTOSAVE from the caller wins over the launcher's setting.
     if (!GetEnvironmentVariableW(L"MMV_AUTOSAVE", nullptr, 0))
         SetEnvironmentVariableW(L"MMV_AUTOSAVE", setting(launcher_prefs, "autosave", true) ? L"1" : L"0");
-    return play(extra);
+    // RecompLauncher's Big Picture mode is for a controller and a TV: open in full screen.
+    if (!GetEnvironmentVariableW(L"MMV_FULLSCREEN", nullptr, 0) && env(L"RECOMPLAUNCHER_MODE") == L"bigpicture")
+        SetEnvironmentVariableW(L"MMV_FULLSCREEN", L"1");
+    return play(extra, tied);
+}
+
+DWORD wait_for(HANDLE process) {
+    WaitForSingleObject(process, INFINITE);
+    DWORD code = EXIT_FAILED;
+    GetExitCodeProcess(process, &code);
+    CloseHandle(process);
+    return code;
+}
+
+// RecompLauncher follows the program it started, so the window stays, hidden, until the game ends.
+DWORD WINAPI game_thread(void* process) {
+    PostMessageW(window, WM_GAME_DONE, (WPARAM)wait_for(static_cast<HANDLE>(process)), 0);
+    return 0;
 }
 
 void set_text(HWND control, const std::wstring& text) { SetWindowTextW(control, text.c_str()); }
@@ -336,9 +402,9 @@ struct BuildRequest { fs::path rom; };
 DWORD WINAPI build_thread(void* parameter) {
     BuildRequest* request = static_cast<BuildRequest*>(parameter);
     std::wstring last;
-    DWORD code = run_build(request->rom, last, [](int permille, const std::wstring& text) {
+    DWORD code = run_build(request->rom, true, last, [](int permille, const std::wstring& text) {
         PostMessageW(window, WM_BUILD_PROGRESS, (WPARAM)permille, (LPARAM) new std::wstring(text));
-    });
+    }, [](const std::wstring&) {});
     delete request;
     PostMessageW(window, WM_BUILD_DONE, (WPARAM)code, (LPARAM) new std::wstring(last));
     return 0;
@@ -361,7 +427,7 @@ void choose_rom() {
     wchar_t file[1024] = L"";
     OPENFILENAMEW dialog{sizeof dialog};
     dialog.hwndOwner = window;
-    dialog.lpstrFilter = L"Game Boy ROM (*.gb;*.sgb)\0*.gb;*.sgb\0All files (*.*)\0*.*\0";
+    dialog.lpstrFilter = L"Game Boy ROM (*.gb;*.sgb;*.zip)\0*.gb;*.sgb;*.zip\0All files (*.*)\0*.*\0";
     dialog.lpstrFile = file;
     dialog.nMaxFile = 1024;
     dialog.lpstrTitle = L"Choose your Mega Man V (USA) ROM";
@@ -454,8 +520,20 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         case view::Build: view::change_page(Page::Build); return 0;
         case view::Primary:
             if (stage == Stage::Ready) {
-                if (start_game(L"")) DestroyWindow(hwnd);
-                else MessageBoxW(hwnd, L"The game could not be started. Rebuild it and try again.", L"Mega Man V Recomp", MB_OK | MB_ICONERROR);
+                HANDLE game = passable(saves_dir) ? start_game(L"", under_recomplauncher) : nullptr;
+                if (!game) {
+                    MessageBoxW(hwnd, passable(saves_dir) ? L"The game could not be started. Rebuild it and try again."
+                                                          : L"The game cannot be started from this folder: its name has letters this PC "
+                                                            L"cannot pass on to the game. Move the game to a folder with a plain name.",
+                                L"Mega Man V Recomp", MB_OK | MB_ICONERROR);
+                } else if (under_recomplauncher) {
+                    ShowWindow(hwnd, SW_HIDE);
+                    HANDLE thread = CreateThread(nullptr, 0, game_thread, game, 0, nullptr);
+                    if (thread) CloseHandle(thread);
+                } else {
+                    CloseHandle(game);
+                    DestroyWindow(hwnd);
+                }
             } else if (stage == Stage::NeedRom) choose_rom();
             else if (stage != Stage::Building) rebuild();
             return 0;
@@ -465,8 +543,8 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         case ID_LOG: open_path(log_file); return 0;
         case ID_SAVES: {
             std::error_code error;
-            fs::create_directories(build_dir / L"saves", error);
-            open_path(build_dir / L"saves");
+            fs::create_directories(saves_dir, error);
+            open_path(saves_dir);
             return 0;
         }
         case ID_GUIDE: ShellExecuteW(hwnd, L"open", guide_url, nullptr, nullptr, SW_SHOWNORMAL); return 0;
@@ -490,6 +568,10 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         FlashWindowEx(&flash);
         return 0;
     }
+    case WM_GAME_DONE:
+        window_exit_code = (int)wparam;
+        DestroyWindow(hwnd);
+        return 0;
     case WM_CLOSE:
         if (stage == Stage::Building &&
             MessageBoxW(hwnd, L"The game is still being built. Stop the build and close?", L"Mega Man V Recomp",
@@ -552,7 +634,7 @@ int run_window(int show) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
-    return 0;
+    return window_exit_code;
 }
 
 void print_line(const std::wstring& text) {
@@ -563,26 +645,107 @@ void print_line(const std::wstring& text) {
     WriteFile(out, bytes.data(), (DWORD)bytes.size(), &written, nullptr);
 }
 
+// Wine and Proton have no Windows PowerShell, which the build is written in.
+bool under_wine() { return GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr; }
+
+// The setup step: RecompLauncher runs it after every new version, with the ROM
+// the player picked or, once the game has been built, with none.
+int prepare(const std::vector<std::wstring>& options) {
+    fs::path rom;
+    bool fetch = false, rebuild = false;
+    for (const std::wstring& option : options) {
+        if (option.rfind(L"--game=", 0) == 0) rom = option.substr(7);
+        else if (option == L"--fetch-tools") fetch = true;
+        else if (option == L"--rebuild") rebuild = true;
+        else if (option.rfind(L"--", 0) != 0 && rom.empty()) { rom = option; fetch = true; }  // 0.2.0: --prepare <rom>
+        else { print_line(L"Usage: MegaManVRecomp.exe --prepare [--game=<path to ROM>] [--fetch-tools] [--rebuild]"); return EXIT_USAGE; }
+    }
+    if (!rom.empty()) {
+        std::wstring problem = rom_problem(rom);
+        if (!problem.empty()) { print_line(L"wrong-input game " + problem); return EXIT_WRONG_ROM; }
+    }
+    if (!rebuild && game_built() && build_current()) { print_line(L"progress 1 Already built"); return 0; }
+    if (rom.empty() && remembered_rom().empty()) {
+        print_line(L"Choose your Mega Man V (USA) ROM to build the game.");
+        return EXIT_FAILED;
+    }
+    std::wstring last;
+    DWORD code = run_build(rom, fetch, last, [](int permille, const std::wstring& text) {
+        wchar_t line[64];
+        swprintf(line, 64, L"progress %.3f ", permille / 1000.0);
+        print_line(line + text);
+    }, print_line);
+    if (code == 0 && !game_built()) code = EXIT_FAILED;
+    if (code != 0 && code != EXIT_WRONG_ROM) {
+        if (under_wine()) print_line(L"This recomp is built with Windows PowerShell, which Proton and Wine do not have. It needs Windows for now.");
+        print_line(last.empty() ? L"The build failed. See " + log_file.wstring() : last);
+    }
+    return (int)code;
+}
+
+// Play, for RecompLauncher and scripts: starts the game, waits, and returns its exit code.
+int play_and_wait(const std::vector<std::wstring>& options) {
+    if (!game_built()) { print_line(L"The game has not been built yet."); return EXIT_NOT_BUILT; }
+    if (!passable(saves_dir)) { print_line(L"The game's folder has letters this PC cannot pass on to the game."); return EXIT_BAD_FOLDER; }
+    std::wstring extra;
+    for (const std::wstring& option : options) {
+        if (option == L"--fullscreen") SetEnvironmentVariableW(L"MMV_FULLSCREEN", L"1");
+        else if (option == L"--windowed") SetEnvironmentVariableW(L"MMV_FULLSCREEN", L"0");
+        else extra += L" " + quoted(option);
+    }
+    HANDLE game = start_game(extra, true);
+    if (!game) { print_line(L"The game could not be started."); return EXIT_NO_START; }
+    return (int)wait_for(game);
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
     wchar_t self[MAX_PATH * 4];
     GetModuleFileNameW(nullptr, self, MAX_PATH * 4);
     root = fs::path(self).parent_path();
-    build_dir = root / L"build";
+    version = widen(trim(read_text(root / L"VERSION")));
+    build_id = widen(trim(read_text(root / L"BUILD_ID")));
+    expected_sha1 = widen(key_value(root / L"rom_identity.txt", "sha1"));
+    under_recomplauncher = env(L"RECOMPLAUNCHER") == L"1";
+
+    int count = 0;
+    wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
+    std::vector<std::wstring> options(arguments + (count > 0 ? 1 : 0), arguments + count);
+    for (size_t i = 0; i + 1 < options.size(); ++i) {
+        if (options[i] != L"--data") continue;
+        data_dir = options[i + 1];
+        options.erase(options.begin() + i, options.begin() + i + 2);
+        break;
+    }
+    if (data_dir.empty()) data_dir = env(L"RECOMPLAUNCHER_DATA");
+    if (data_dir.empty()) data_dir = env(L"MMV_DATA_DIR");
+    std::error_code error;
+    if (!data_dir.empty()) {
+        // One folder for everything. The game reads the same folder from MMV_DATA_DIR.
+        data_dir = fs::absolute(data_dir, error).lexically_normal();
+        if (!data_dir.has_filename()) data_dir = data_dir.parent_path();
+        SetEnvironmentVariableW(L"MMV_DATA_DIR", data_dir.c_str());
+        build_dir = data_dir / L"build";
+        saves_dir = data_dir / L"saves";
+        log_file = data_dir / L"logs" / L"build.log";
+        game_prefs = data_dir / L"settings" / L"runtime_prefs.ini";
+        launcher_prefs = data_dir / L"settings" / L"launcher.ini";
+    } else {
+        build_dir = root / L"build";
+        saves_dir = build_dir / L"saves";
+        log_file = root / L"work" / L"launcher.log";
+        PWSTR roaming = nullptr;
+        if (SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming) == S_OK) {
+            // The game keeps its preferences here (SDL's preference path).
+            game_prefs = fs::path(roaming) / L"MegaManVRecomp" / L"runtime" / L"runtime_prefs.ini";
+            launcher_prefs = fs::path(roaming) / L"MegaManVRecomp" / L"launcher.ini";
+        }
+        CoTaskMemFree(roaming);
+    }
     game_exe = build_dir / L"MegaManV.exe";
     stamp_file = build_dir / L"launcher-build.json";
-    rom_note = build_dir / L"launcher-rom.txt";
-    log_file = root / L"work" / L"launcher.log";
-    version = widen(trim(read_text(root / L"VERSION")));
-    PWSTR roaming = nullptr;
-    if (SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming) == S_OK) {
-        // The game keeps its preferences here (SDL's preference path).
-        game_prefs = fs::path(roaming) / L"MegaManVRecomp" / L"runtime" / L"runtime_prefs.ini";
-        launcher_prefs = fs::path(roaming) / L"MegaManVRecomp" / L"launcher.ini";
-    }
-    CoTaskMemFree(roaming);
-    expected_sha1 = widen(key_value(root / L"rom_identity.txt", "sha1"));
+    kept_rom = build_dir / L"MegaManV.gb";
 
     build_job = CreateJobObjectW(nullptr, nullptr);
     if (build_job) {
@@ -591,35 +754,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
         SetInformationJobObject(build_job, JobObjectExtendedLimitInformation, &limits, sizeof limits);
     }
 
-    int count = 0;
-    wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
-    std::wstring mode = count > 1 ? arguments[1] : L"";
-    std::error_code error;
-    if (!fs::is_regular_file(root / L"scripts" / L"build.ps1", error) || expected_sha1.empty()) {
+    std::wstring mode = options.empty() ? L"" : options[0];
+    if (!fs::is_regular_file(root / L"scripts" / L"build.ps1", error) || expected_sha1.empty() || build_id.empty()) {
         const wchar_t* text = L"Files are missing beside the launcher. Extract the whole download into one folder and start it from there.";
         if (mode.empty()) MessageBoxW(nullptr, text, L"Mega Man V Recomp", MB_OK | MB_ICONERROR);
         else print_line(text);
-        return 2;
+        return EXIT_USAGE;
     }
-    if (mode == L"--prepare") {
-        if (count < 3) { print_line(L"Usage: MegaManVRecomp.exe --prepare <path to ROM>"); return 2; }
-        fs::path rom = arguments[2];
-        std::wstring problem = rom_problem(rom);
-        if (!problem.empty()) { print_line(problem); return 1; }
-        std::wstring last;
-        DWORD code = run_build(rom, last, [](int permille, const std::wstring& text) {
-            wchar_t line[64];
-            swprintf(line, 64, L"progress %.3f ", permille / 1000.0);
-            print_line(line + text);
-        });
-        if (code != 0) print_line(last.empty() ? L"The build failed. See work\\launcher.log." : last);
-        return (int)code;
-    }
-    if (mode == L"--play") {
-        if (!game_built()) { print_line(L"The game has not been built yet."); return 1; }
-        std::wstring extra;
-        for (int i = 2; i < count; ++i) extra += L" " + quoted(arguments[i]);
-        return start_game(extra) ? 0 : 1;
-    }
+    if (mode == L"--prepare") return prepare({options.begin() + 1, options.end()});
+    if (mode == L"--play") return play_and_wait({options.begin() + 1, options.end()});
     return run_window(show);
 }

@@ -131,7 +131,7 @@ index cb01b84..53e46b3 100644
          (gb_read8(ctx, 0xFFFF) & gb_read8(ctx, 0xFF0F) & 0x1F)) {
          ctx->halted = 0;
 diff --git a/runtime/src/platform_sdl.cpp b/runtime/src/platform_sdl.cpp
-index 9e4eeb7..406b8f7 100644
+index 9e4eeb7..40b362c 100644
 --- a/runtime/src/platform_sdl.cpp
 +++ b/runtime/src/platform_sdl.cpp
 @@ -114,7 +114,9 @@ typedef enum GBInputAction {
@@ -154,16 +154,43 @@ index 9e4eeb7..406b8f7 100644
  };
  
  static bool has_interpreter_activity(const GBContext* ctx) {
-@@ -783,7 +787,7 @@ static std::string extract_path_leaf(const char* path) {
+@@ -781,9 +785,34 @@ static std::string extract_path_leaf(const char* path) {
+     }
+ }
  
++/* One folder for everything the game writes, when a launcher names one:
++ * settings in <folder>/settings and, without --save-dir, saves in <folder>/saves. */
++static std::string mmv_data_dir(void) {
++    const char* dir = SDL_getenv("MMV_DATA_DIR");
++    if (!dir || !dir[0]) {
++        dir = SDL_getenv("RECOMPLAUNCHER_DATA");
++    }
++    return (dir && dir[0]) ? std::string(dir) : std::string();
++}
++
++static std::string mmv_data_subdir(const char* name) {
++    const std::string data_dir = mmv_data_dir();
++    if (data_dir.empty()) {
++        return std::string();
++    }
++    const fs::path dir = fs::path(data_dir) / name;
++    std::error_code ec;
++    fs::create_directories(dir, ec);
++    return dir.string();
++}
++
  static std::string make_pref_storage_dir(const char* app_component) {
      const char* safe_component = (app_component && app_component[0]) ? app_component : "runtime";
 -    char* pref_path = SDL_GetPrefPath("gbrecompiled", safe_component);
++    const std::string settings_dir = mmv_data_subdir("settings");
++    if (!settings_dir.empty()) {
++        return settings_dir;
++    }
 +    char* pref_path = SDL_GetPrefPath("MegaManVRecomp", safe_component);
      if (!pref_path) {
          return std::string();
      }
-@@ -839,6 +843,8 @@ static const char* input_action_config_name(GBInputAction action) {
+@@ -839,6 +868,8 @@ static const char* input_action_config_name(GBInputAction action) {
          case GB_INPUT_ACTION_TOGGLE_MUTE: return "toggle_mute";
          case GB_INPUT_ACTION_TOGGLE_MENU: return "toggle_menu";
          case GB_INPUT_ACTION_TOGGLE_PORT_UI: return "toggle_port_ui";
@@ -172,7 +199,7 @@ index 9e4eeb7..406b8f7 100644
          case GB_INPUT_ACTION_COUNT:
          default:
              return "unknown";
-@@ -943,6 +949,8 @@ static void set_default_input_bindings(void) {
+@@ -943,6 +974,8 @@ static void set_default_input_bindings(void) {
      g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_MUTE][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_M);
      g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_MENU][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_F10);
      g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_PORT_UI][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_F2);
@@ -181,7 +208,7 @@ index 9e4eeb7..406b8f7 100644
  
      g_controller_bindings[GB_INPUT_ACTION_UP][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_DPAD_UP);
      g_controller_bindings[GB_INPUT_ACTION_UP][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_NEGATIVE, SDL_CONTROLLER_AXIS_LEFTY);
-@@ -953,9 +961,9 @@ static void set_default_input_bindings(void) {
+@@ -953,9 +986,9 @@ static void set_default_input_bindings(void) {
      g_controller_bindings[GB_INPUT_ACTION_RIGHT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
      g_controller_bindings[GB_INPUT_ACTION_RIGHT][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_LEFTX);
      g_controller_bindings[GB_INPUT_ACTION_A][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_B);
@@ -193,7 +220,7 @@ index 9e4eeb7..406b8f7 100644
      g_controller_bindings[GB_INPUT_ACTION_SELECT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_BACK);
      g_controller_bindings[GB_INPUT_ACTION_START][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_START);
      g_controller_bindings[GB_INPUT_ACTION_FAST_FORWARD][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-@@ -1044,6 +1052,16 @@ static void load_runtime_preferences(void) {
+@@ -1044,6 +1077,16 @@ static void load_runtime_preferences(void) {
                      continue;
                  }
  
@@ -210,7 +237,7 @@ index 9e4eeb7..406b8f7 100644
                  bool is_keyboard = strncmp(key, "keyboard.", 9) == 0;
                  bool is_controller = strncmp(key, "controller.", 11) == 0;
                  if (!is_keyboard && !is_controller) {
-@@ -1183,6 +1201,8 @@ static void save_runtime_preferences(void) {
+@@ -1183,6 +1226,8 @@ static void save_runtime_preferences(void) {
              g_audio_volume_percent.load(std::memory_order_relaxed));
      fprintf(file, "audio.device_name=%s\n", g_audio_target_device_name.c_str());
      fprintf(file, "savestate.slot=%d\n", g_savestate_slot);
@@ -219,7 +246,7 @@ index 9e4eeb7..406b8f7 100644
  
      for (int action = 0; action < GB_INPUT_ACTION_COUNT; action++) {
          for (int slot = 0; slot < 2; slot++) {
-@@ -1320,6 +1340,14 @@ static void update_runtime_action_state(GBContext* ctx) {
+@@ -1320,6 +1365,14 @@ static void update_runtime_action_state(GBContext* ctx) {
                      }
                      break;
  
@@ -234,7 +261,7 @@ index 9e4eeb7..406b8f7 100644
                  case GB_INPUT_ACTION_FAST_FORWARD:
                  case GB_INPUT_ACTION_RIGHT:
                  case GB_INPUT_ACTION_LEFT:
-@@ -2332,6 +2360,17 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
+@@ -2332,6 +2385,17 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
  
          ImGui::Checkbox("Show Overlay", &g_show_overlay);
          ImGui::Checkbox("Smooth Slow Frames", &g_smooth_lcd_transitions);
@@ -252,17 +279,37 @@ index 9e4eeb7..406b8f7 100644
          if (ImGui::SliderInt("Speed %", &g_speed_percent, 10, 500)) {
              reset_audio_output_buffer(true);
          }
-@@ -3732,6 +3771,23 @@ void gb_platform_set_title(const char* title) {
+@@ -3141,6 +3205,13 @@ bool gb_platform_init(int scale) {
+     g_script_joypad_buttons = 0xFF;
+     g_script_joypad_dpad = 0xFF;
+     g_fullscreen = platform_default_fullscreen();
++    {
++        /* MMV_FULLSCREEN=1 or 0: how the window opens. The launcher sets it. */
++        const char* fullscreen = SDL_getenv("MMV_FULLSCREEN");
++        if (fullscreen && fullscreen[0]) {
++            g_fullscreen = fullscreen[0] != '0';
++        }
++    }
+     g_app_suspended = false;
+     g_renderer_reset_pending = false;
+     g_show_overlay = false;
+@@ -3732,13 +3803,37 @@ void gb_platform_set_title(const char* title) {
   * Save Data
   * ========================================================================== */
  
++/* --save-dir, else the launcher's data folder, else empty (beside the program). */
++static std::string effective_persistence_dir(void) {
++    return g_persistence_dir.empty() ? mmv_data_subdir("saves") : g_persistence_dir;
++}
++
 +void gb_platform_get_save_path(char* buffer, size_t size, const char* filename) {
 +    if (!buffer || size == 0) return;
 +    buffer[0] = '\0';
 +    if (!filename) return;
 +    fs::path dir;
-+    if (!g_persistence_dir.empty()) {
-+        dir = fs::path(g_persistence_dir);
++    const std::string persistence_dir = effective_persistence_dir();
++    if (!persistence_dir.empty()) {
++        dir = fs::path(persistence_dir);
 +    } else {
 +        char* base_path = SDL_GetBasePath();
 +        if (base_path) {
@@ -276,7 +323,17 @@ index 9e4eeb7..406b8f7 100644
  static void sdl_get_persistent_path(char* buffer, size_t size, const char* rom_name, const char* extension) {
      const std::string base_name = extract_path_leaf(rom_name);
      const std::string suffix = (extension && extension[0]) ? extension : ".sav";
-@@ -4205,5 +4261,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
+     const std::string filename = base_name + suffix;
+ 
+-    if (!g_persistence_dir.empty()) {
+-        const fs::path resolved = fs::path(g_persistence_dir) / filename;
++    const std::string persistence_dir = effective_persistence_dir();
++    if (!persistence_dir.empty()) {
++        const fs::path resolved = fs::path(persistence_dir) / filename;
+         snprintf(buffer, size, "%s", resolved.lexically_normal().string().c_str());
+         return;
+     }
+@@ -4205,5 +4300,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
  void gb_platform_set_screenshot_prefix(const char* prefix) { (void)prefix; }
  
  void gb_platform_register_context(GBContext* ctx) { (void)ctx; }

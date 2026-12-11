@@ -1,6 +1,6 @@
 @echo off
-rem Starts the built game with its saves in build\saves. RecompLauncher's Play
-rem runs this; it also works by double-click. See recomplauncher.json.
+rem Starts a game built by scripts\build.ps1, with its saves in build\saves.
+rem For a source checkout; a release download has MegaManVRecomp.exe for this.
 rem Options: --flicker-fix-on|off  --slowdown-fix-on|off  --autosave-on|off
 rem Anything else is passed to the game.
 setlocal EnableExtensions
