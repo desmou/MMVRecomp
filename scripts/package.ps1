@@ -106,5 +106,6 @@ if (Test-Path $zip) { Remove-Item $zip }
 & $tar -a -cf $zip -C $dist $name
 if ($LASTEXITCODE -ne 0) { throw 'Creating the zip failed.' }
 $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-"$hash  $name.zip" | Set-Content (Join-Path $dist 'SHA256SUMS') -Encoding ascii
+# LF line ending, so "sha256sum -c" accepts the file.
+[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS'), "$hash  $name.zip`n")
 Write-Host "Done: $zip ($([Math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"
