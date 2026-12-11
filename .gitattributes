@@ -4,3 +4,5 @@
 *.bat text eol=crlf
 # Applied with git apply to an LF checkout; keep byte-exact.
 *.patch -text
+# The launcher icon is a binary file.
+*.ico binary

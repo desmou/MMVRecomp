@@ -1,37 +1,50 @@
 # Mega Man V Recomp
 
-[![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-blue)](release/notes-0.1.0.md)
+[![Latest release](https://img.shields.io/github/v/release/desmou/MMVRecomp?include_prereleases&label=release&color=blue)](https://github.com/desmou/MMVRecomp/releases)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 
-**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch and automatic save. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). [0.1.0 release notes](release/notes-0.1.0.md)
+**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch and automatic save. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.2.0 release notes](release/notes-0.2.0.md)
 
-> **Mega Man V (USA) ROM required.** Use `Mega Man V (USA) (SGB Enhanced).gb`, 524,288 bytes, CRC32 `72e6d21d`, SHA-1 `9a7da0e4d3f49e4a0b94e85cd64e28a687d81260`. This repository contains no game data and no code generated from it. The build runs on your computer from your own copy.
+> **Mega Man V (USA) ROM required.** Use `Mega Man V (USA) (SGB Enhanced).gb`, 524,288 bytes, CRC32 `72e6d21d`, SHA-1 `9a7da0e4d3f49e4a0b94e85cd64e28a687d81260`. The download contains no game data and no code generated from it. The launcher builds the game on your computer from your own copy.
 
 This is an early version. The opening and the start of the first stage are tested; the rest of the game is not yet. See [Status](#status).
 
 ## What you need
 
-- A 64-bit Intel or AMD PC running Windows 10 or later.
-- [Git](https://git-scm.com/), [CMake](https://cmake.org/), [Ninja](https://ninja-build.org/) and clang with the MinGW target, all on your PATH. [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) provides clang.
-- An internet connection for the first build, which fetches GB Recompiled and SDL2.
+A 64-bit Intel or AMD PC running Windows 10 or later, a writable folder with about 1.5 GB free, and an internet connection for the first build.
 
-## Build
+## Set it up
+
+1. Extract the download into a writable folder with a short path, such as `C:\Games`.
+2. Open **MegaManVRecomp** and click **Choose ROM…**. The launcher checks that the file is the USA release.
+3. Wait for the build. The first one downloads about 210 MB of build tools and SDL2, and takes a few minutes. Later builds take about a minute.
+4. Click **Play**.
+
+After that, open **MegaManVRecomp** and click **Play**. Saves are in `build\saves`; **Open saves folder** shows them. If a build fails, **Open build log** shows why.
+
+The launcher is not signed, so Windows may show a SmartScreen prompt the first time you open it.
+
+The built game embeds your ROM, so do not share the `build` or `work` folders.
+
+**Using RecompLauncher.** Extract the download to a library folder, keeping `recomplauncher.json` beside **MegaManVRecomp**. In RecompLauncher, enable **Settings → Developers → Developer tools**, then choose **Add a build** and select that folder. In Easy Setup, choose your ROM and start the build. The game page offers the three enhancement settings. This has been tested by running the setup and start steps directly, not inside RecompLauncher.
+
+## Build from source
+
+You need [Git](https://git-scm.com/). CMake, Ninja and clang with the MinGW target are used from your PATH if present; with `-FetchTools` the script downloads a pinned build-tool pack into `toolchain\` instead.
 
 ```powershell
 git clone https://github.com/desmou/MMVRecomp.git
 cd MMVRecomp
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Rom "C:\path\to\Mega Man V (USA) (SGB Enhanced).gb"
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -FetchTools -Rom "C:\path\to\Mega Man V (USA) (SGB Enhanced).gb"
 ```
 
-The script checks the ROM, fetches GB Recompiled and SDL2 at the versions in `framework_pins.txt`, applies this project's runtime patch, translates the ROM to C, compiles it, and writes the game to `build\MegaManV.exe`. Without `-Rom` it uses the first `.gb` file in this folder or its parent. A full build takes about a minute.
+The script checks the ROM, fetches GB Recompiled and SDL2 at the versions in `framework_pins.txt`, applies this project's runtime patch, translates the ROM to C, compiles it, and writes the game to `build\MegaManV.exe`. Every download is checked against a pinned SHA-256. Without `-Rom` it uses the first `.gb` file in this folder or its parent.
 
-The executable embeds the ROM, so do not share the `build` or `work` folders.
+Start the game with `scripts\launcher_play.cmd`, which keeps saves in `build\saves`. If you start `build\MegaManV.exe` directly, saves go beside it.
 
-**Using RecompLauncher.** In RecompLauncher, enable **Settings → Developers → Developer tools**, then choose **Add a build** and select your clone of this repository. In Easy Setup, choose your ROM and start the build. The game page offers the three enhancement settings. The build tools above are still needed. This has been tested by running the setup and start steps directly, not inside RecompLauncher.
+`scripts\package.ps1` compiles the launcher and writes the release download and `SHA256SUMS` to `dist\`.
 
 ## Play
-
-Run `scripts\launcher_play.cmd`. It starts `build\MegaManV.exe` and keeps saves in `build\saves`. If you start the executable directly, saves go beside it.
 
 | Action | Key |
 | --- | --- |
@@ -81,6 +94,7 @@ The script runs four headless checks and compares frame hashes:
 - No scene with more than ten sprites on a line, and no slowdown during action, has been captured yet, so those two enhancements are verified by construction and on loading screens, not in a busy fight.
 - Quick-switch has not been tried during a boss fight or in the final stages.
 - The settings checkboxes and the new key and controller bindings compile and load but have not been exercised by hand.
+- The launcher's build, rebuild and Play steps are tested, including on a folder with no build tools installed. Its file dialog is the standard Windows one and was not driven by the tests.
 - RecompLauncher setup has been tested by running its setup and start steps directly. It has not been tested inside RecompLauncher.
 - Windows x64 only.
 - Super Game Boy borders and palettes are not shown. The game runs as on an original Game Boy.
@@ -97,6 +111,8 @@ Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOW
 | --- | --- |
 | `scripts/build.ps1` | Builds the game from a ROM |
 | `scripts/test.ps1` | Frame-hash regression tests |
+| `scripts/package.ps1` | Builds the launcher and the release download |
+| `launcher/` | The launcher's source, manifest and icon |
 | `src/mmv_enhancements.c` | Weapon quick-switch and automatic save |
 | `patches/` | Runtime patch applied to GB Recompiled at build time, with the upstream license |
 | `tests/` | Input routes, expected frame hashes and a sample save |
@@ -105,7 +121,7 @@ Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOW
 | `entry_points.txt` | Extra code entry points for the analyzer |
 | `framework_pins.txt` | Pinned gb-recompiled commit and SDL2 version |
 | `rom_identity.txt` | Checksums of the supported ROM |
-| `gb-recompiled/`, `deps/`, `work/`, `build/` | Fetched and generated locally; not tracked |
+| `gb-recompiled/`, `deps/`, `toolchain/`, `work/`, `build/`, `dist/` | Fetched and generated locally; not tracked |
 
 ## License and credits
 

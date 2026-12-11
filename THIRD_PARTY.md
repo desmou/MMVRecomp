@@ -5,8 +5,17 @@
 | GB Recompiled by arcanite24 | The recompiler and the Game Boy runtime. The build fetches it at commit `9150f87` and applies `patches/gb-recompiled-runtime.patch`. GB Recompiled uses the MIT license. The lines the patch adds are this project's and use GPL-3.0-only; the upstream lines it quotes remain under the MIT license, whose notice is kept in `patches/LICENSE.gb-recompiled`. | [Source](https://github.com/arcanite24/gb-recompiled/tree/9150f87d82fa98abcb6ea22329170463f9702eb8) · [Included license](patches/LICENSE.gb-recompiled) |
 | Dear ImGui | GB Recompiled vendors it for the settings menu. MIT license. | [Source](https://github.com/ocornut/imgui) |
 | SDL2 2.32.10 | Windowing, input and audio. The build downloads the official MinGW development package, and the built game loads `SDL2.dll`. zlib license. | [SDL licensing](https://www.libsdl.org/license.php) |
-| LLVM runtime libraries | A locally built game loads `libc++.dll`, `libunwind.dll` and `libwinpthread-1.dll` copied from your own compiler installation. | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) |
+| LLVM runtime libraries | A locally built game loads `libc++.dll`, `libunwind.dll` and `libwinpthread-1.dll` copied from the compiler that built it. | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) |
+| cmake-clang-v1 build-tool pack 1.0.14 | When no build tools are installed, setup downloads this MIT-licensed pack into the `toolchain` folder. It holds llvm-mingw, CMake, Ninja and other tools, each under its own license; the pack's `LICENSE.TXT` and `README.md` carry the publishers' notices. No download of this project contains it. | [Toolchain releases](https://github.com/RetroPortingToolKit/RetroPorting-Toolchains/releases) |
 | Mega Man disassembly by iimarckus | Consulted while locating routines in the game. None of its text is included here. | [Source](https://github.com/iimarckus/megaman) |
 | PyBoy | Used during development as the reference emulator for frame comparisons. Not included and not needed to build or play. | [Source](https://github.com/Baekalfen/PyBoy) |
 
-This repository contains no game, no ROM and no code generated from one. Each third-party component retains its own license.
+## Code included in the downloads
+
+| Component | Shipped code and corresponding notices |
+| --- | --- |
+| This project | Each download contains the launcher, `MegaManVRecomp.exe`, and the complete source it was built from, at the commit named in its `SOURCE_REVISIONS` file. |
+| GB Recompiled | The `gb-recompiled` folder holds the recompiler and runtime source at the pinned commit with this project's runtime patch already applied, and its MIT license. |
+| llvm-mingw runtime | The launcher is statically linked with libc++, compiler-rt and the mingw-w64 runtime from llvm-mingw 20260616, under the Apache License 2.0 with LLVM exceptions and the mingw-w64 runtime licenses. [Source and licenses](https://github.com/mstorsjo/llvm-mingw) |
+
+No download and no part of this repository contains the game, its ROM or code generated from it. Each third-party component retains its own license.

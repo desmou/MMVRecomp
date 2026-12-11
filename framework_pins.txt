@@ -1,2 +1,6 @@
 gb-recompiled=9150f87d82fa98abcb6ea22329170463f9702eb8
 sdl2=2.32.10
+sdl2_sha256=83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
+# cmake-clang-v1 build-tool pack 1.0.14, fetched only when -FetchTools asks for it
+toolchain_url=https://github.com/RetroPortingToolKit/RetroPorting-Toolchains/releases/download/v1.0.14/cmake-clang-v1-windows-x64.zip
+toolchain_sha256=28da9742385e7ff875b3d9311e8ed89dbdc84f27b6ecba2bc0d0acc11f6d2b4d
