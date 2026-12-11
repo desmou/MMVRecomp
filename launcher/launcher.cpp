@@ -323,6 +323,11 @@ HANDLE play(const std::wstring& extra, bool tied, bool dx) {
         log = CreateFileW((logs / L"game.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, &inherit, CREATE_ALWAYS,
                           FILE_ATTRIBUTE_NORMAL, nullptr);
         if (log == INVALID_HANDLE_VALUE) log = nullptr;
+    } else {
+        // No log folder: a null output, so the game's own --log-file option has an output to redirect.
+        SECURITY_ATTRIBUTES inherit{sizeof inherit, nullptr, TRUE};
+        log = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+        if (log == INVALID_HANDLE_VALUE) log = nullptr;
     }
     return start(quoted((dx ? dx_exe : game_exe).wstring()) + L" --save-dir saves" + extra, saves_dir.parent_path(), nullptr, log, false, tied);
 }
