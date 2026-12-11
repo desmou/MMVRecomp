@@ -632,7 +632,7 @@ void create_controls() {
     autosave = view::checkbox(Page::Enhancements, L"Automatic save", ID_AUTOSAVE, 376, 298, 560);
     dx_box = view::checkbox(Page::Hacks, L"Mega Man V DX (color)", ID_DX, 376, 108, 560);
     buster_box = view::checkbox(Page::Hacks, L"Mega Buster Restoration", ID_BUSTER, 376, 188, 560);
-    view::button(Page::Hacks, L"Where to get the patches", ID_PATCHES, 375, 408, 270, 38);
+    view::button(Page::Hacks, L"Where to get the patches", ID_PATCHES, 375, 412, 270, 38);
     SendMessageW(flicker, BM_SETCHECK, setting(game_prefs, "enhance.no_sprite_flicker", true), 0);
     SendMessageW(slowdown, BM_SETCHECK, setting(game_prefs, "enhance.no_slowdown", true), 0);
     SendMessageW(autosave, BM_SETCHECK, setting(launcher_prefs, "autosave", true), 0);

@@ -389,8 +389,8 @@ void draw_surface(HDC dc) {
     } else if (page == Page::Hacks) {
         // Credits: each hack is named with its authors, as they name themselves.
         paragraph(dc, 399, 138, 540, 40, L"Mega Man World 5 DX, the Game Boy Color colorization by Kensu William and Marc Max. Tick it and choose their patch file, mmw5dx_v1_6_2.bps.", secondary);
-        paragraph(dc, 399, 218, 540, 120, L"Mega Man World 5: Mega Buster Restoration by Tony Jih (tonyjih), with the Mega Buster Mk II icon and fully charged shot palette by Kensuyjin33. Buy the Mega Buster Mk II in Dr. Light's Laboratory for 120 P-Chips; Select on the pause menu then switches between the Mega Arm and the Mega Buster. Tick it and choose the patch for the game you play: switch_buster_v201.ips, or switch_buster_dx_v201.ips for Mega Man V DX.", secondary);
-        paragraph(dc, 376, 354, 560, 40, L"The patch files are not part of this recomp and are not downloaded for you. Get each one from its authors, then tick the hack and choose the file.", secondary);
+        paragraph(dc, 399, 218, 540, 132, L"Mega Man World 5: Mega Buster Restoration by Tony Jih (tonyjih), with the Mega Buster Mk II icon and fully charged shot palette by Kensuyjin33. Buy the Mega Buster Mk II in Dr. Light's Laboratory for 120 P-Chips; Select on the pause menu then switches between the Mega Arm and the Mega Buster. Tick it and choose the patch for the game you play: switch_buster_v201.ips, or switch_buster_dx_v201.ips for Mega Man V DX.", secondary);
+        paragraph(dc, 376, 358, 560, 40, L"The patch files are not part of this recomp and are not downloaded for you. Get each one from its authors, then tick the hack and choose the file.", secondary);
     } else if (page == Page::Controls) {
         print(dc, 454, 132, 190, 30, action_font, L"Keyboard", white);
         print(dc, 740, 132, 190, 30, action_font, L"Controller", white);
