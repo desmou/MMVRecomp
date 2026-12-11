@@ -37,7 +37,7 @@ Page page = Page::Home;
 Stage stage = Stage::NeedRom;
 bool secondary_offered, high_contrast;
 int progress_permille;
-std::wstring version_line, detail_text, step_text, build_info;
+std::wstring version_line, detail_text, step_text, build_info, edition_line = L"MEGA MAN V (USA)   /   GAME BOY";
 int offset_x, offset_y;
 double scale = 1, font_scale;
 HBRUSH panel_brush, footer_brush;
@@ -368,7 +368,7 @@ void draw_surface(HDC dc) {
     print(dc, 25, 108, 291, 53, title_font, L"MAN V", white);
     print(dc, 30, 169, 264, 19, mono_font, version_line.c_str(), secondary);
     if (page == Page::Home) {
-        print(dc, 375, 36, 400, 25, mono_font, L"MEGA MAN V (USA)   /   GAME BOY", cyan);
+        print(dc, 375, 36, 400, 25, mono_font, edition_line.c_str(), cyan);
         const wchar_t* heading = stage == Stage::Ready      ? L"Ready to play"
                                  : stage == Stage::Building ? L"Building the game"
                                  : stage == Stage::Outdated ? L"Game update"
@@ -380,10 +380,11 @@ void draw_surface(HDC dc) {
         print(dc, 374, 49, 554, 45, heading_font, name_of(page), white);
     }
     if (page == Page::Enhancements) {
-        paragraph(dc, 399, 158, 540, 40, L"Draws every sprite on a scanline. The Game Boy shows only the first ten, which makes sprites flicker.", secondary);
-        paragraph(dc, 399, 244, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
-        paragraph(dc, 399, 330, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
-        paragraph(dc, 376, 430, 560, 40, L"No sprite flicker and No slowdown can also be changed during play: press F10.", secondary);
+        paragraph(dc, 399, 148, 540, 40, L"Draws every sprite on a scanline. The Game Boy shows only the first ten, which makes sprites flicker.", secondary);
+        paragraph(dc, 399, 222, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
+        paragraph(dc, 399, 296, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
+        paragraph(dc, 399, 370, 540, 40, L"Plays Mega Man World 5 DX, the Game Boy Color colorization by Kensu William and Marc Max. Tick it and choose their patch file, mmw5dx_v1_6_2.bps.", secondary);
+        paragraph(dc, 376, 440, 560, 40, L"No sprite flicker and No slowdown can also be changed during play: press F10.", secondary);
     } else if (page == Page::Controls) {
         print(dc, 454, 132, 190, 30, action_font, L"Keyboard", white);
         print(dc, 740, 132, 190, 30, action_font, L"Controller", white);
@@ -537,6 +538,11 @@ void set_progress(int permille, const std::wstring& step) {
 }
 void set_build_info(const std::wstring& value) {
     build_info = value;
+    if (main_window)
+        InvalidateRect(main_window, nullptr, FALSE);
+}
+void set_edition(const std::wstring& value) {
+    edition_line = value;
     if (main_window)
         InvalidateRect(main_window, nullptr, FALSE);
 }

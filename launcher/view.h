@@ -28,6 +28,8 @@ void set_stage(Stage stage, bool offer_secondary);
 void set_detail(const std::wstring& text);
 void set_progress(int permille, const std::wstring& step);
 void set_build_info(const std::wstring& text);
+// The line above the Home page: which game Play starts.
+void set_edition(const std::wstring& text);
 
 HWND button(Page page, const wchar_t* title, int id, int x, int y, int w, int h);
 HWND label(Page page, const wchar_t* title, int id, int x, int y, int w, int h);
