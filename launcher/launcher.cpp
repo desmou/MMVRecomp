@@ -35,25 +35,49 @@ namespace {
 const UINT WM_BUILD_PROGRESS = WM_APP + 1;  // wParam: permille, lParam: new std::wstring*
 const UINT WM_BUILD_DONE = WM_APP + 2;      // wParam: exit code, lParam: new std::wstring* (last message)
 const UINT WM_GAME_DONE = WM_APP + 3;       // wParam: the game's exit code
-// Exit codes of this program; recomplauncher.json explains the last four to the player.
-// EXIT_WRONG_ROM is also the code for a wrong DX patch.
-enum { EXIT_FAILED = 1, EXIT_USAGE = 2, EXIT_WRONG_ROM = 3, EXIT_NOT_BUILT = 64, EXIT_NO_START = 65, EXIT_BAD_FOLDER = 66, EXIT_NO_DX = 67 };
+// Exit codes of this program; recomplauncher.json explains the last five to the player.
+// EXIT_WRONG_ROM is also the code for a wrong patch.
+enum { EXIT_FAILED = 1, EXIT_USAGE = 2, EXIT_WRONG_ROM = 3, EXIT_NOT_BUILT = 64, EXIT_NO_START = 65, EXIT_BAD_FOLDER = 66, EXIT_NO_DX = 67, EXIT_NO_BUSTER = 68 };
 const DWORD ROM_SIZE = 524288;
 namespace view = launcher_view;
 using view::Page;
 using view::Stage;
-enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_DX, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE };
+enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_DX, ID_BUSTER, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE, ID_PATCHES };
 const wchar_t guide_url[] = L"https://github.com/desmou/MMVRecomp#set-it-up";
+const wchar_t hacks_url[] = L"https://github.com/desmou/MMVRecomp#hacks";
+
+// The games this builds: Mega Man V and Mega Man V DX, each also with Mega
+// Buster Restoration. A game's number is two bits: DX and BUSTER.
+enum { BASE = 0, DX = 1, BUSTER = 2, DXBUSTER = 3, GAMES = 4 };
+struct Game {
+    const wchar_t* key;  // its name for scripts\build.ps1 -Only
+    const wchar_t* title;
+    const wchar_t* exe_name;
+    const wchar_t* stamp_name;
+    const wchar_t* kept_name;
+    fs::path exe, stamp, kept;  // kept: the ROM it was built from, for a rebuild that does not ask again
+};
+Game games[GAMES] = {
+    {L"base", L"Mega Man V", L"MegaManV.exe", L"launcher-build.json", L"MegaManV.gb"},
+    {L"dx", L"Mega Man V DX", L"MegaManVDX.exe", L"launcher-build-dx.json", L"MegaManVDX.gbc"},
+    {L"buster", L"Mega Man V with Mega Buster Restoration", L"MegaManVBuster.exe", L"launcher-build-buster.json", L"MegaManVBuster.gb"},
+    {L"dxbuster", L"Mega Man V DX with Mega Buster Restoration", L"MegaManVDXBuster.exe", L"launcher-build-dxbuster.json",
+     L"MegaManVDXBuster.gbc"},
+};
+// A patch the player supplies, known by its size and SHA-256.
+struct Patch {
+    std::wstring name, sha256;
+    uintmax_t size = 0;
+};
+Patch dx_patch, buster_patch, buster_dx_patch;
 
 // data_dir is empty unless a launcher named one folder for everything.
-fs::path root, data_dir, build_dir, saves_dir, game_exe, stamp_file, kept_rom, log_file, game_prefs, launcher_prefs;
-fs::path dx_exe, dx_stamp, kept_dx;
-std::wstring version, build_id, expected_sha1, dx_patch_sha256;
-uintmax_t dx_patch_size = 0;
+fs::path root, data_dir, build_dir, saves_dir, log_file, game_prefs, launcher_prefs;
+std::wstring version, build_id, expected_sha1;
 bool under_recomplauncher = false;
-bool adding_dx = false;  // the build in progress was asked to make Mega Man V DX
+int adding = -1;  // the game the build in progress was asked to add, or -1
 int window_exit_code = 0;
-HWND window, status, primary, secondary, flicker, slowdown, autosave, dx_box, rom_button, rebuild_button, log_button, saves_button;
+HWND window, status, primary, secondary, flicker, slowdown, autosave, dx_box, buster_box, rom_button, rebuild_button, log_button, saves_button;
 Stage stage = Stage::NeedRom;
 HANDLE build_job = nullptr;
 
@@ -151,14 +175,33 @@ std::wstring rom_problem(const fs::path& rom) {
     return {};
 }
 
+bool matches(const fs::path& file, const Patch& patch) {
+    std::error_code error;
+    return fs::file_size(file, error) == patch.size && hash_of(file, BCRYPT_SHA256_ALGORITHM, 32) == patch.sha256;
+}
+
 // Empty when the file is the supported DX patch; otherwise what is wrong with it.
 // What a .zip holds is checked by the build, which takes the patch out of it.
 std::wstring patch_problem(const fs::path& patch) {
     std::error_code error;
     if (!fs::is_regular_file(patch, error)) return L"That file could not be opened.";
     if (is_zip(patch)) return {};
-    if (fs::file_size(patch, error) != dx_patch_size || hash_of(patch, BCRYPT_SHA256_ALGORITHM, 32) != dx_patch_sha256)
+    if (!matches(patch, dx_patch))
         return L"That file is not the Mega Man World 5 DX 1.6.2 patch, mmw5dx_v1_6_2.bps. Other versions of the patch are not supported.";
+    return {};
+}
+
+// Empty when the file is a Mega Buster Restoration patch: the one for `game`
+// (BUSTER or DXBUSTER), or either of the two when game is BASE.
+std::wstring buster_problem(const fs::path& patch, int game) {
+    std::error_code error;
+    if (!fs::is_regular_file(patch, error)) return L"That file could not be opened.";
+    const bool plain = matches(patch, buster_patch), dx = !plain && matches(patch, buster_dx_patch);
+    if (!plain && !dx)
+        return L"That file is not a Mega Buster Restoration 2.0.1 patch: " + buster_patch.name + L" for Mega Man V or " +
+               buster_dx_patch.name + L" for Mega Man V DX. Other versions are not supported.";
+    if (game == BUSTER && dx) return L"That is the patch for Mega Man V DX. Choose " + buster_patch.name + L" for Mega Man V.";
+    if (game == DXBUSTER && plain) return L"That is the patch for Mega Man V. Choose " + buster_dx_patch.name + L" for Mega Man V DX.";
     return {};
 }
 
@@ -170,21 +213,13 @@ bool both_files(const fs::path& one, const fs::path& other) {
 // Built from what this version builds from: scripts\build.ps1 writes the id into the stamp.
 bool current(const fs::path& stamp) { return widen(json_string(read_text(stamp), "build_id")) == build_id; }
 
-bool game_built() { return both_files(game_exe, stamp_file); }
-bool build_current() { return current(stamp_file); }
-bool dx_built() { return both_files(dx_exe, dx_stamp); }
-bool dx_ready() { return dx_built() && current(dx_stamp); }
+bool built(int game) { return both_files(games[game].exe, games[game].stamp); }
+bool ready(int game) { return built(game) && current(games[game].stamp); }
 
-// The ROM the last build kept beside the game, for a rebuild that does not ask again.
-fs::path remembered_rom() {
+// The ROM the last build of a game kept beside it, for a rebuild that does not ask again.
+fs::path remembered(int game) {
     std::error_code error;
-    return fs::is_regular_file(kept_rom, error) ? kept_rom : fs::path();
-}
-
-// The patched ROM a DX build kept, for the same reason.
-fs::path remembered_dx() {
-    std::error_code error;
-    return fs::is_regular_file(kept_dx, error) ? kept_dx : fs::path();
+    return fs::is_regular_file(games[game].kept, error) ? games[game].kept : fs::path();
 }
 
 std::wstring env(const wchar_t* name) {
@@ -225,11 +260,13 @@ HANDLE start(std::wstring command, const fs::path& directory, HANDLE* output, HA
     return process.hProcess;
 }
 
-// What to build. An empty rom builds from the copy the last build kept. A patch
-// adds Mega Man V DX; without one DX is rebuilt if it was built before.
-// only: L"base" or L"dx" to build just that game. Without fetch, nothing is downloaded.
+// What to build. An empty rom builds from the copy the last build kept. patch
+// adds Mega Man V DX; buster and buster_dx add Mega Buster Restoration to
+// Mega Man V and to Mega Man V DX. Without them each is rebuilt if it was built before.
+// only: the games to build, as scripts\build.ps1 -Only takes them; empty for
+// all there is. Without fetch, nothing is downloaded.
 struct BuildRequest {
-    fs::path rom, patch;
+    fs::path rom, patch, buster, buster_dx;
     std::wstring only;
     bool fetch = true;
 };
@@ -243,6 +280,8 @@ std::wstring build_command(const BuildRequest& request) {
     if (!data_dir.empty()) command += L" -Data " + quoted(data_dir.wstring());
     if (!request.rom.empty()) command += L" -Rom " + quoted(request.rom.wstring());
     if (!request.patch.empty()) command += L" -Dx " + quoted(request.patch.wstring());
+    if (!request.buster.empty()) command += L" -Buster " + quoted(request.buster.wstring());
+    if (!request.buster_dx.empty()) command += L" -BusterDx " + quoted(request.buster_dx.wstring());
     if (!request.only.empty()) command += L" -Only " + request.only;
     return command;
 }
@@ -272,9 +311,9 @@ DWORD run_build(const BuildRequest& request, std::wstring& last_message, Report 
         } else if (line.rfind("error ", 0) == 0) {
             last_message = widen(line.substr(6));
         } else {
-            // "wrong-input game <reason>" or "wrong-input dx <reason>": the ROM or the patch is not the right one.
-            if (line.rfind("wrong-input game ", 0) == 0) last_message = widen(line.substr(17));
-            else if (line.rfind("wrong-input dx ", 0) == 0) last_message = widen(line.substr(15));
+            // "wrong-input <game, dx, buster or busterdx> <reason>": the ROM or that patch is not the right one.
+            const size_t space = line.rfind("wrong-input ", 0) == 0 ? line.find(' ', 12) : std::string::npos;
+            if (space != std::string::npos) last_message = widen(line.substr(space + 1));
             said(widen(line));
         }
     };
@@ -308,8 +347,8 @@ bool passable(const fs::path& path) {
 // Starts the game and returns its process. Folders are named from the working
 // folder, so the command line stays plain whatever the folder is called.
 // tied: the game ends with this program, for a caller that waits for it.
-// dx: start Mega Man V DX, not Mega Man V.
-HANDLE play(const std::wstring& extra, bool tied, bool dx) {
+// game: which of the games to start.
+HANDLE play(const std::wstring& extra, bool tied, int game) {
     std::error_code error;
     fs::create_directories(saves_dir, error);
     HANDLE log = nullptr;
@@ -329,7 +368,7 @@ HANDLE play(const std::wstring& extra, bool tied, bool dx) {
         log = CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
         if (log == INVALID_HANDLE_VALUE) log = nullptr;
     }
-    return start(quoted((dx ? dx_exe : game_exe).wstring()) + L" --save-dir saves" + extra, saves_dir.parent_path(), nullptr, log, false, tied);
+    return start(quoted(games[game].exe.wstring()) + L" --save-dir saves" + extra, saves_dir.parent_path(), nullptr, log, false, tied);
 }
 
 // Settings. "No sprite flicker" and "No slowdown" live in the game's own
@@ -368,17 +407,36 @@ void store_setting(const fs::path& file, const std::string& key, bool value) {
     MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
-// Which of the two games Play starts is the launcher's "dx" setting.
-bool dx_wanted() { return setting(launcher_prefs, "dx", false); }
+// Which game Play starts is the launcher's "dx" and "buster" settings.
+int wanted() { return (setting(launcher_prefs, "dx", false) ? DX : 0) | (setting(launcher_prefs, "buster", false) ? BUSTER : 0); }
 
-HANDLE start_game(const std::wstring& extra, bool tied, bool dx) {
+void choose(int game) {
+    store_setting(launcher_prefs, "dx", (game & DX) != 0);
+    store_setting(launcher_prefs, "buster", (game & BUSTER) != 0);
+}
+
+// What Play starts now: the chosen game once it is built, Mega Man V until then.
+int playing() {
+    const int game = wanted();
+    return ready(game) ? game : BASE;
+}
+
+// A hack is chosen but nothing is left to build it from: back to the nearest game there is.
+void settle_choice() {
+    auto available = [](int game) { return game == BASE || ready(game) || !remembered(game).empty(); };
+    const int game = wanted();
+    if (available(game)) return;
+    choose(game == DXBUSTER && available(DX) ? DX : game == DXBUSTER && available(BUSTER) ? BUSTER : BASE);
+}
+
+HANDLE start_game(const std::wstring& extra, bool tied, int game) {
     // An explicit MMV_AUTOSAVE from the caller wins over the launcher's setting.
     if (!GetEnvironmentVariableW(L"MMV_AUTOSAVE", nullptr, 0))
         SetEnvironmentVariableW(L"MMV_AUTOSAVE", setting(launcher_prefs, "autosave", true) ? L"1" : L"0");
     // RecompLauncher's Big Picture mode is for a controller and a TV: open in full screen.
     if (!GetEnvironmentVariableW(L"MMV_FULLSCREEN", nullptr, 0) && env(L"RECOMPLAUNCHER_MODE") == L"bigpicture")
         SetEnvironmentVariableW(L"MMV_FULLSCREEN", L"1");
-    return play(extra, tied, dx);
+    return play(extra, tied, game);
 }
 
 DWORD wait_for(HANDLE process) {
@@ -399,8 +457,8 @@ void set_text(HWND control, const std::wstring& text) { SetWindowTextW(control, 
 
 void show_stage(Stage next, const std::wstring& message = L"") {
     stage = next;
-    const bool busy = stage == Stage::Building, built = game_built(), known_rom = !remembered_rom().empty();
-    const bool playing_dx = dx_wanted() && dx_ready();
+    const bool busy = stage == Stage::Building, base_built = built(BASE), known_rom = !remembered(BASE).empty();
+    const int game = playing();
     std::error_code error;
     std::wstring primary_text, status_text, detail_text;
     switch (stage) {
@@ -421,7 +479,7 @@ void show_stage(Stage next, const std::wstring& message = L"") {
         break;
     case Stage::Ready:
         primary_text = L"Play";
-        status_text = playing_dx ? L"Mega Man V DX is built and ready on this PC." : L"Your game is built and ready on this PC.";
+        status_text = std::wstring(game == BASE ? L"Your game" : games[game].title) + L" is built and ready on this PC.";
         detail_text = L"Q and E switch weapons  \x00B7  F10 opens settings during play";
         break;
     case Stage::Failed:
@@ -434,21 +492,25 @@ void show_stage(Stage next, const std::wstring& message = L"") {
     set_text(status, status_text);
     EnableWindow(primary, !busy);
     EnableWindow(rom_button, !busy);
-    EnableWindow(rebuild_button, !busy && (built || known_rom));
+    EnableWindow(rebuild_button, !busy && (base_built || known_rom));
     EnableWindow(log_button, fs::is_regular_file(log_file, error));
-    EnableWindow(saves_button, built);
+    EnableWindow(saves_button, base_built);
     EnableWindow(dx_box, !busy);
-    SendMessageW(dx_box, BM_SETCHECK, playing_dx ? BST_CHECKED : BST_UNCHECKED, 0);
+    EnableWindow(buster_box, !busy);
+    SendMessageW(dx_box, BM_SETCHECK, (game & DX) ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(buster_box, BM_SETCHECK, (game & BUSTER) ? BST_CHECKED : BST_UNCHECKED, 0);
     std::wstring info = L"NOT BUILT YET";
-    if (built) {
-        const std::string stamp = read_text(stamp_file);
+    if (base_built) {
+        const std::string stamp = read_text(games[BASE].stamp);
         std::wstring framework = widen(json_string(stamp, "framework")).substr(0, 7);
         for (auto& letter : framework) letter = towupper(letter);
         info = L"BUILT WITH v" + widen(json_string(stamp, "version")) + L"   /   GB RECOMPILED " + framework;
-        if (dx_ready()) info += L"   /   DX 1.6.2";
+        const bool dx = ready(DX) || ready(DXBUSTER), buster = ready(BUSTER) || ready(DXBUSTER);
+        if (dx || buster) info += std::wstring(L"\nHACKS   /   ") + (dx ? L"DX 1.6.2" : L"") + (dx && buster ? L"   /   " : L"") + (buster ? L"MEGA BUSTER 2.0.1" : L"");
     }
     view::set_build_info(info);
-    view::set_edition(playing_dx ? L"MEGA MAN V DX   /   GAME BOY COLOR" : L"MEGA MAN V (USA)   /   GAME BOY");
+    view::set_edition(std::wstring((game & DX) ? L"MEGA MAN V DX   /   GAME BOY COLOR" : L"MEGA MAN V (USA)   /   GAME BOY") +
+                      ((game & BUSTER) ? L"   /   MEGA BUSTER" : L""));
     view::set_detail(detail_text);
     view::set_stage(stage, !busy && known_rom && (stage == Stage::Outdated || stage == Stage::Failed));
     if (GetFocus() == nullptr || !IsWindowEnabled(GetFocus()) || !IsWindowVisible(GetFocus())) SetFocus(primary);
@@ -456,10 +518,10 @@ void show_stage(Stage next, const std::wstring& message = L"") {
 
 // Where the window rests when nothing is being built.
 Stage resting_stage() {
-    if (!game_built()) return Stage::NeedRom;
-    if (!build_current()) return Stage::Outdated;
-    // DX is chosen but its build is from an older version: Rebuild makes it again from the ROM it kept.
-    if (dx_wanted() && !dx_ready()) return Stage::Outdated;
+    if (!built(BASE)) return Stage::NeedRom;
+    if (!current(games[BASE].stamp)) return Stage::Outdated;
+    // A hack is chosen but its build is from an older version: Rebuild makes it again from the ROM it kept.
+    if (!ready(wanted())) return Stage::Outdated;
     return Stage::Ready;
 }
 
@@ -474,40 +536,66 @@ DWORD WINAPI build_thread(void* parameter) {
     return 0;
 }
 
-void begin_build(const fs::path& rom, const fs::path& patch = {}, const std::wstring& only = L"") {
-    std::wstring problem = rom_problem(rom);
-    if (problem.empty() && !patch.empty()) problem = patch_problem(patch);
+// Checks the files and starts the build. add: the game the player asked to add, or -1.
+void begin_build(const BuildRequest& request, int add = -1) {
+    std::wstring problem = rom_problem(request.rom);
+    if (problem.empty() && !request.patch.empty()) problem = patch_problem(request.patch);
+    if (problem.empty() && !request.buster.empty()) problem = buster_problem(request.buster, BUSTER);
+    if (problem.empty() && !request.buster_dx.empty()) problem = buster_problem(request.buster_dx, DXBUSTER);
     if (!problem.empty()) {
         MessageBoxW(window, problem.c_str(), L"Mega Man V Recomp", MB_OK | MB_ICONWARNING);
         return;
     }
-    adding_dx = !patch.empty() || only == L"dx";
+    adding = add;
     view::set_progress(0, L"Starting\x2026");
     show_stage(Stage::Building);
     view::change_page(Page::Home);
-    HANDLE thread = CreateThread(nullptr, 0, build_thread, new BuildRequest{rom, patch, only, true}, 0, nullptr);
+    HANDLE thread = CreateThread(nullptr, 0, build_thread, new BuildRequest(request), 0, nullptr);
     if (thread) CloseHandle(thread);
 }
 
-// Ticking "Mega Man V DX" before it is built: ask for the patch and build DX from the kept ROM.
-void add_dx() {
-    const fs::path rom = remembered_rom();
-    if (!game_built() || !build_current() || rom.empty()) {
-        MessageBoxW(window, L"Build the game from your ROM first. Then tick this again to add Mega Man V DX.", L"Mega Man V Recomp",
-                    MB_OK | MB_ICONINFORMATION);
-        return;
-    }
-    // Built by an earlier version: its patched ROM was kept, so the patch is not needed again.
-    if (!remembered_dx().empty()) { begin_build(rom, {}, L"dx"); return; }
+// Asks the player for a patch file. Empty when they cancel.
+fs::path choose_patch(const wchar_t* title, const wchar_t* filter) {
     wchar_t file[1024] = L"";
     OPENFILENAMEW dialog{sizeof dialog};
     dialog.hwndOwner = window;
-    dialog.lpstrFilter = L"Mega Man World 5 DX patch (*.bps;*.zip)\0*.bps;*.zip\0All files (*.*)\0*.*\0";
+    dialog.lpstrFilter = filter;
     dialog.lpstrFile = file;
     dialog.nMaxFile = 1024;
-    dialog.lpstrTitle = L"Choose the Mega Man World 5 DX patch (mmw5dx_v1_6_2.bps)";
+    dialog.lpstrTitle = title;
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    if (GetOpenFileNameW(&dialog)) begin_build(rom, file, L"dx");
+    return GetOpenFileNameW(&dialog) ? fs::path(file) : fs::path();
+}
+
+// Ticking a hack that is not built yet: ask for its patch and build it from the kept ROM.
+// A game an earlier version built kept its patched ROM, so its patch is not asked for again.
+void add_game(int game) {
+    BuildRequest request;
+    request.rom = remembered(BASE);
+    if (!ready(BASE) || request.rom.empty()) {
+        MessageBoxW(window, L"Build the game from your ROM first. Then tick this again.", L"Mega Man V Recomp", MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+    // Mega Man V DX: the game itself, and what its Mega Buster patch is applied to.
+    if (game == DX || (game == DXBUSTER && !ready(DX))) {
+        request.only = games[DX].key;
+        if (remembered(DX).empty()) {
+            request.patch = choose_patch(L"Choose the Mega Man World 5 DX patch (mmw5dx_v1_6_2.bps)",
+                                         L"Mega Man World 5 DX patch (*.bps;*.zip)\0*.bps;*.zip\0All files (*.*)\0*.*\0");
+            if (request.patch.empty()) return;
+        }
+    }
+    if (game & BUSTER) {
+        request.only += (request.only.empty() ? L"" : L",") + std::wstring(games[game].key);
+        if (remembered(game).empty()) {
+            fs::path& patch = game == DXBUSTER ? request.buster_dx : request.buster;
+            const std::wstring title = L"Choose the Mega Buster Restoration patch for " + std::wstring(games[game & DX].title) + L" (" +
+                                       (game == DXBUSTER ? buster_dx_patch : buster_patch).name + L")";
+            patch = choose_patch(title.c_str(), L"Mega Buster Restoration patch (*.ips)\0*.ips\0All files (*.*)\0*.*\0");
+            if (patch.empty()) return;
+        }
+    }
+    begin_build(request, game);
 }
 
 void choose_rom() {
@@ -519,12 +607,12 @@ void choose_rom() {
     dialog.nMaxFile = 1024;
     dialog.lpstrTitle = L"Choose your Mega Man V (USA) ROM";
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    if (GetOpenFileNameW(&dialog)) begin_build(file);
+    if (GetOpenFileNameW(&dialog)) begin_build({file});
 }
 
 void rebuild() {
-    fs::path rom = remembered_rom();
-    if (rom.empty()) choose_rom(); else begin_build(rom);
+    fs::path rom = remembered(BASE);
+    if (rom.empty()) choose_rom(); else begin_build({rom});
 }
 
 void open_path(const fs::path& path) { ShellExecuteW(window, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
@@ -534,14 +622,17 @@ void create_controls() {
     secondary = view::button(Page::All, L"Choose a different ROM\x2026", view::Secondary, 28, 261, 265, 29);
     view::button(Page::All, L"Home", view::Home, 28, 306, 265, 34);
     view::button(Page::All, L"Enhancements", view::Enhancements, 28, 343, 265, 34);
-    view::button(Page::All, L"Controls", view::Controls, 28, 380, 265, 34);
-    view::button(Page::All, L"Build & saves", view::Build, 28, 417, 265, 34);
+    view::button(Page::All, L"Hacks", view::Hacks, 28, 380, 265, 34);
+    view::button(Page::All, L"Controls", view::Controls, 28, 417, 265, 34);
+    view::button(Page::All, L"Build & saves", view::Build, 28, 454, 265, 34);
     status = view::label(Page::All, L"", view::Status, 48, 520, 922, 43);
 
-    flicker = view::checkbox(Page::Enhancements, L"No sprite flicker", ID_FLICKER, 376, 118, 560);
-    slowdown = view::checkbox(Page::Enhancements, L"No slowdown", ID_SLOWDOWN, 376, 192, 560);
-    autosave = view::checkbox(Page::Enhancements, L"Automatic save", ID_AUTOSAVE, 376, 266, 560);
-    dx_box = view::checkbox(Page::Enhancements, L"Mega Man V DX (color)", ID_DX, 376, 340, 560);
+    flicker = view::checkbox(Page::Enhancements, L"No sprite flicker", ID_FLICKER, 376, 126, 560);
+    slowdown = view::checkbox(Page::Enhancements, L"No slowdown", ID_SLOWDOWN, 376, 212, 560);
+    autosave = view::checkbox(Page::Enhancements, L"Automatic save", ID_AUTOSAVE, 376, 298, 560);
+    dx_box = view::checkbox(Page::Hacks, L"Mega Man V DX (color)", ID_DX, 376, 108, 560);
+    buster_box = view::checkbox(Page::Hacks, L"Mega Buster Restoration", ID_BUSTER, 376, 188, 560);
+    view::button(Page::Hacks, L"Where to get the patches", ID_PATCHES, 375, 408, 270, 38);
     SendMessageW(flicker, BM_SETCHECK, setting(game_prefs, "enhance.no_sprite_flicker", true), 0);
     SendMessageW(slowdown, BM_SETCHECK, setting(game_prefs, "enhance.no_slowdown", true), 0);
     SendMessageW(autosave, BM_SETCHECK, setting(launcher_prefs, "autosave", true), 0);
@@ -562,8 +653,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         view::initialize(hwnd, version);
         create_controls();
         view::layout();
-        // DX was chosen but nothing is left to build it from: back to Mega Man V.
-        if (dx_wanted() && !dx_ready() && remembered_dx().empty()) store_setting(launcher_prefs, "dx", false);
+        settle_choice();
         show_stage(resting_stage());
         return 0;
     case WM_SIZE:
@@ -604,11 +694,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         switch (LOWORD(wparam)) {
         case view::Home: view::change_page(Page::Home); return 0;
         case view::Enhancements: view::change_page(Page::Enhancements); return 0;
+        case view::Hacks: view::change_page(Page::Hacks); return 0;
         case view::Controls: view::change_page(Page::Controls); return 0;
         case view::Build: view::change_page(Page::Build); return 0;
         case view::Primary:
             if (stage == Stage::Ready) {
-                HANDLE game = passable(saves_dir) ? start_game(L"", under_recomplauncher, dx_wanted() && dx_ready()) : nullptr;
+                HANDLE game = passable(saves_dir) ? start_game(L"", under_recomplauncher, playing()) : nullptr;
                 if (!game) {
                     MessageBoxW(hwnd, passable(saves_dir) ? L"The game could not be started. Rebuild it and try again."
                                                           : L"The game cannot be started from this folder: its name has letters this PC "
@@ -636,19 +727,20 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             return 0;
         }
         case ID_GUIDE: ShellExecuteW(hwnd, L"open", guide_url, nullptr, nullptr, SW_SHOWNORMAL); return 0;
+        case ID_PATCHES: ShellExecuteW(hwnd, L"open", hacks_url, nullptr, nullptr, SW_SHOWNORMAL); return 0;
         case ID_FLICKER: store_setting(game_prefs, "enhance.no_sprite_flicker", checked(flicker)); return 0;
         case ID_SLOWDOWN: store_setting(game_prefs, "enhance.no_slowdown", checked(slowdown)); return 0;
         case ID_AUTOSAVE: store_setting(launcher_prefs, "autosave", checked(autosave)); return 0;
         case ID_DX:
+        case ID_BUSTER: {
             if (stage == Stage::Building) return 0;
-            if (checked(dx_box) && !dx_ready()) {
-                SendMessageW(dx_box, BM_SETCHECK, BST_UNCHECKED, 0);
-                add_dx();
-            } else {
-                store_setting(launcher_prefs, "dx", checked(dx_box));
-                show_stage(resting_stage());
-            }
+            // The two boxes together name the game to play.
+            const int game = (checked(dx_box) ? DX : 0) | (checked(buster_box) ? BUSTER : 0);
+            if (game == BASE || ready(game)) choose(game);
+            show_stage(resting_stage());  // puts the boxes back to what Play starts
+            if (game != BASE && !ready(game)) add_game(game);
             return 0;
+        }
         }
         break;
     case WM_BUILD_PROGRESS: {
@@ -659,15 +751,17 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     }
     case WM_BUILD_DONE: {
         std::wstring* text = reinterpret_cast<std::wstring*>(lparam);
-        // A DX build the player asked for: Play starts DX from now on.
-        if (wparam == 0 && adding_dx && dx_ready()) store_setting(launcher_prefs, "dx", true);
-        // Adding DX failed but the game itself is untouched: say why and stay ready to play.
-        const bool only_dx_failed = wparam != 0 && adding_dx && game_built() && build_current();
-        adding_dx = false;
-        if ((wparam == 0 && game_built()) || only_dx_failed) show_stage(resting_stage());
+        // A game the player asked to add: Play starts it from now on.
+        if (wparam == 0 && adding >= 0 && ready(adding)) choose(adding);
+        // Adding it failed but the game itself is untouched: say why and stay ready to play.
+        const int added = adding;
+        const bool only_add_failed = wparam != 0 && adding >= 0 && ready(BASE);
+        adding = -1;
+        if ((wparam == 0 && built(BASE)) || only_add_failed) show_stage(resting_stage());
         else show_stage(Stage::Failed, *text);
-        if (only_dx_failed) {
-            const std::wstring why = L"Mega Man V DX could not be added.\n\n" + (text->empty() ? L"Build & saves \x2192 Open build log shows the details." : *text);
+        if (only_add_failed) {
+            const std::wstring why = std::wstring(games[added].title) + L" could not be added.\n\n" +
+                                     (text->empty() ? L"Build & saves \x2192 Open build log shows the details." : *text);
             MessageBoxW(hwnd, why.c_str(), L"Mega Man V Recomp", MB_OK | MB_ICONWARNING);
         }
         delete text;
@@ -724,10 +818,18 @@ int run_window(int show) {
     SetFocus(primary);
     // Test hook: start a build at once with the ROM named here.
     wchar_t auto_rom[1024];
-    if (GetEnvironmentVariableW(L"MMV_LAUNCHER_AUTO_ROM", auto_rom, 1024)) begin_build(auto_rom);
+    if (GetEnvironmentVariableW(L"MMV_LAUNCHER_AUTO_ROM", auto_rom, 1024)) begin_build({auto_rom});
     // And another: add Mega Man V DX at once from the patch named here.
-    else if (GetEnvironmentVariableW(L"MMV_LAUNCHER_AUTO_DX", auto_rom, 1024) && !remembered_rom().empty())
-        begin_build(remembered_rom(), auto_rom, L"dx");
+    else if (GetEnvironmentVariableW(L"MMV_LAUNCHER_AUTO_DX", auto_rom, 1024) && !remembered(BASE).empty())
+        begin_build({remembered(BASE), auto_rom, {}, {}, games[DX].key}, DX);
+    // And a third: add Mega Buster Restoration to the game being played, from the patch named here.
+    else if (GetEnvironmentVariableW(L"MMV_LAUNCHER_AUTO_BUSTER", auto_rom, 1024) && !remembered(BASE).empty()) {
+        const int game = playing() | BUSTER;
+        BuildRequest request{remembered(BASE)};
+        (game == DXBUSTER ? request.buster_dx : request.buster) = auto_rom;
+        request.only = games[game].key;
+        begin_build(request, game);
+    }
 
     MSG message;
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
@@ -767,11 +869,14 @@ int prepare(const std::vector<std::wstring>& options) {
     for (const std::wstring& option : options) {
         if (option.rfind(L"--game=", 0) == 0) request.rom = option.substr(7);
         else if (option.rfind(L"--dx=", 0) == 0) request.patch = option.substr(5);
+        else if (option.rfind(L"--buster=", 0) == 0) request.buster = option.substr(9);
+        else if (option.rfind(L"--buster-dx=", 0) == 0) request.buster_dx = option.substr(12);
         else if (option == L"--fetch-tools") request.fetch = true;
         else if (option == L"--rebuild") rebuild = true;
         else if (option.rfind(L"--", 0) != 0 && request.rom.empty()) { request.rom = option; request.fetch = true; }  // 0.2.0: --prepare <rom>
         else {
-            print_line(L"Usage: MegaManVRecomp.exe --prepare [--game=<path to ROM>] [--dx=<path to DX patch>] [--fetch-tools] [--rebuild]");
+            print_line(L"Usage: MegaManVRecomp.exe --prepare [--game=<path to ROM>] [--dx=<path to DX patch>] "
+                       L"[--buster=<path to Mega Buster patch>] [--buster-dx=<path to Mega Buster patch for DX>] [--fetch-tools] [--rebuild]");
             return EXIT_USAGE;
         }
     }
@@ -783,53 +888,82 @@ int prepare(const std::vector<std::wstring>& options) {
         std::wstring problem = patch_problem(request.patch);
         if (!problem.empty()) { print_line(L"wrong-input dx " + problem); return EXIT_WRONG_ROM; }
     }
-    // Mega Man V DX is built when its patch is given, and again after an update from the ROM it kept.
-    const bool have_dx = !request.patch.empty() || !remembered_dx().empty(), first_dx = !dx_built();
-    const bool need_base = rebuild || !game_built() || !build_current();
-    const bool need_dx = have_dx && (rebuild || !dx_ready());
-    if (!need_base && !need_dx) { print_line(L"progress 1 Already built"); return 0; }
-    if (request.rom.empty() && remembered_rom().empty()) {
+    // Either Mega Buster patch is taken with either option: the build tells them apart.
+    bool given[GAMES] = {false, !request.patch.empty(), false, false};
+    for (const auto& [file, name] : {std::pair{request.buster, L"buster"}, std::pair{request.buster_dx, L"busterdx"}}) {
+        if (file.empty()) continue;
+        std::wstring problem = buster_problem(file, BASE);
+        if (!problem.empty()) { print_line(L"wrong-input " + std::wstring(name) + L" " + problem); return EXIT_WRONG_ROM; }
+        const int game = matches(file, buster_patch) ? BUSTER : DXBUSTER;
+        // The patch for Mega Man V DX is applied to the DX ROM, so that has to be there or on its way.
+        if (game == DXBUSTER && !given[DX] && remembered(DX).empty()) {
+            print_line(L"wrong-input " + std::wstring(name) + L" " + buster_dx_patch.name +
+                       L" is for Mega Man V DX. Add the Mega Man World 5 DX patch as well.");
+            return EXIT_WRONG_ROM;
+        }
+        given[game] = true;
+    }
+    // A hack is built when its patch is given, and again after an update from the ROM it kept.
+    bool need[GAMES], first[GAMES], any = false;
+    for (int game = 0; game < GAMES; ++game) {
+        first[game] = !built(game);
+        need[game] = (game == BASE || given[game] || !remembered(game).empty()) && (rebuild || !ready(game));
+        if (need[game]) request.only += (any ? L"," : L"") + std::wstring(games[game].key);
+        any = any || need[game];
+    }
+    if (!any) { print_line(L"progress 1 Already built"); return 0; }
+    if (request.rom.empty() && remembered(BASE).empty()) {
         print_line(L"Choose your Mega Man V (USA) ROM to build the game.");
         return EXIT_FAILED;
     }
-    if (!need_base) request.only = L"dx";
-    else if (!need_dx) request.only = L"base";
     std::wstring last;
     DWORD code = run_build(request, last, [](int permille, const std::wstring& text) {
         wchar_t line[64];
         swprintf(line, 64, L"progress %.3f ", permille / 1000.0);
         print_line(line + text);
     }, print_line);
-    if (code == 0 && (!game_built() || (need_dx && !dx_ready()))) code = EXIT_FAILED;
+    for (int game = 0; game < GAMES; ++game)
+        if (code == 0 && (!built(BASE) || (need[game] && !ready(game)))) code = EXIT_FAILED;
     if (code != 0 && code != EXIT_WRONG_ROM) {
         if (under_wine()) print_line(L"This recomp is built with Windows PowerShell, which Proton and Wine do not have. It needs Windows for now.");
         print_line(last.empty() ? L"The build failed. See " + log_file.wstring() : last);
     }
-    // The player has just added DX: Play starts it from now on. Later rebuilds leave the choice alone.
-    if (code == 0 && need_dx && first_dx && !request.patch.empty()) store_setting(launcher_prefs, "dx", true);
+    // The player has just added a hack: Play starts it from now on. Later rebuilds leave the choice alone.
+    for (int game : {DXBUSTER, DX, BUSTER}) {
+        if (code != 0 || !(need[game] && first[game] && given[game])) continue;
+        choose(game);
+        break;
+    }
     return (int)code;
 }
 
 // Play, for RecompLauncher and scripts: starts the game, waits, and returns its exit code.
 int play_and_wait(const std::vector<std::wstring>& options) {
-    if (!game_built()) { print_line(L"The game has not been built yet."); return EXIT_NOT_BUILT; }
+    if (!built(BASE)) { print_line(L"The game has not been built yet."); return EXIT_NOT_BUILT; }
     if (!passable(saves_dir)) { print_line(L"The game's folder has letters this PC cannot pass on to the game."); return EXIT_BAD_FOLDER; }
     std::wstring extra;
-    bool dx = dx_wanted();
+    int game = wanted();
     for (const std::wstring& option : options) {
-        if (option == L"--dx") dx = true;
-        else if (option == L"--original") dx = false;
+        if (option == L"--dx") game |= DX;
+        else if (option == L"--original") game &= ~DX;
+        else if (option == L"--buster") game |= BUSTER;
+        else if (option == L"--no-buster") game &= ~BUSTER;
         else if (option == L"--fullscreen") SetEnvironmentVariableW(L"MMV_FULLSCREEN", L"1");
         else if (option == L"--windowed") SetEnvironmentVariableW(L"MMV_FULLSCREEN", L"0");
         else extra += L" " + quoted(option);
     }
-    if (dx && !dx_built()) {
+    if ((game & DX) && !built(DX) && !built(game)) {
         print_line(L"Mega Man V DX has not been built yet. Add the Mega Man World 5 DX patch in setup, or choose Mega Man V.");
         return EXIT_NO_DX;
     }
-    HANDLE game = start_game(extra, true, dx);
-    if (!game) { print_line(L"The game could not be started."); return EXIT_NO_START; }
-    return (int)wait_for(game);
+    if (!built(game)) {
+        print_line(L"Mega Buster Restoration has not been built for " + std::wstring(games[game & DX].title) + L" yet. Add its patch, " +
+                   (game == DXBUSTER ? buster_dx_patch : buster_patch).name + L", in setup, or turn the Mega Buster off.");
+        return EXIT_NO_BUSTER;
+    }
+    HANDLE process = start_game(extra, true, game);
+    if (!process) { print_line(L"The game could not be started."); return EXIT_NO_START; }
+    return (int)wait_for(process);
 }
 
 }  // namespace
@@ -841,8 +975,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
     version = widen(trim(read_text(root / L"VERSION")));
     build_id = widen(trim(read_text(root / L"BUILD_ID")));
     expected_sha1 = widen(key_value(root / L"rom_identity.txt", "sha1"));
-    dx_patch_sha256 = widen(key_value(root / L"dx_identity.txt", "patch_sha256"));
-    dx_patch_size = strtoull(key_value(root / L"dx_identity.txt", "patch_size").c_str(), nullptr, 10);
+    auto patch = [](const wchar_t* file, const std::string& prefix) {
+        const fs::path identity = root / file;
+        Patch known;
+        known.name = widen(key_value(identity, prefix + "patch_name"));
+        known.sha256 = widen(key_value(identity, prefix + "patch_sha256"));
+        known.size = strtoull(key_value(identity, prefix + "patch_size").c_str(), nullptr, 10);
+        return known;
+    };
+    dx_patch = patch(L"dx_identity.txt", "");
+    buster_patch = patch(L"buster_identity.txt", "");
+    buster_dx_patch = patch(L"buster_identity.txt", "dx_");
     under_recomplauncher = env(L"RECOMPLAUNCHER") == L"1";
 
     int count = 0;
@@ -879,12 +1022,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
         }
         CoTaskMemFree(roaming);
     }
-    game_exe = build_dir / L"MegaManV.exe";
-    stamp_file = build_dir / L"launcher-build.json";
-    kept_rom = build_dir / L"MegaManV.gb";
-    dx_exe = build_dir / L"MegaManVDX.exe";
-    dx_stamp = build_dir / L"launcher-build-dx.json";
-    kept_dx = build_dir / L"MegaManVDX.gbc";
+    for (Game& game : games) {
+        game.exe = build_dir / game.exe_name;
+        game.stamp = build_dir / game.stamp_name;
+        game.kept = build_dir / game.kept_name;
+    }
 
     build_job = CreateJobObjectW(nullptr, nullptr);
     if (build_job) {
@@ -894,7 +1036,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) {
     }
 
     std::wstring mode = options.empty() ? L"" : options[0];
-    if (!fs::is_regular_file(root / L"scripts" / L"build.ps1", error) || expected_sha1.empty() || build_id.empty() || dx_patch_sha256.empty()) {
+    if (!fs::is_regular_file(root / L"scripts" / L"build.ps1", error) || expected_sha1.empty() || build_id.empty() || dx_patch.sha256.empty() ||
+        buster_patch.sha256.empty() || buster_dx_patch.sha256.empty()) {
         const wchar_t* text = L"Files are missing beside the launcher. Extract the whole download into one folder and start it from there.";
         if (mode.empty()) MessageBoxW(nullptr, text, L"Mega Man V Recomp", MB_OK | MB_ICONERROR);
         else print_line(text);

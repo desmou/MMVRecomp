@@ -247,6 +247,8 @@ const wchar_t* name_of(Page which) {
     switch (which) {
     case Page::Enhancements:
         return L"Enhancements";
+    case Page::Hacks:
+        return L"Hacks";
     case Page::Controls:
         return L"Controls";
     case Page::Build:
@@ -257,7 +259,7 @@ const wchar_t* name_of(Page which) {
 }
 bool active(int id) {
     return (id == Home && page == Page::Home) || (id == Enhancements && page == Page::Enhancements) ||
-           (id == Controls && page == Page::Controls) || (id == Build && page == Page::Build);
+           (id == Hacks && page == Page::Hacks) || (id == Controls && page == Page::Controls) || (id == Build && page == Page::Build);
 }
 bool visible(const Element& e) {
     if (e.id == Secondary)
@@ -380,11 +382,15 @@ void draw_surface(HDC dc) {
         print(dc, 374, 49, 554, 45, heading_font, name_of(page), white);
     }
     if (page == Page::Enhancements) {
-        paragraph(dc, 399, 148, 540, 40, L"Draws every sprite on a scanline. The Game Boy shows only the first ten, which makes sprites flicker.", secondary);
-        paragraph(dc, 399, 222, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
-        paragraph(dc, 399, 296, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
-        paragraph(dc, 399, 370, 540, 40, L"Plays Mega Man World 5 DX, the Game Boy Color colorization by Kensu William and Marc Max. Tick it and choose their patch file, mmw5dx_v1_6_2.bps.", secondary);
-        paragraph(dc, 376, 440, 560, 40, L"No sprite flicker and No slowdown can also be changed during play: press F10.", secondary);
+        paragraph(dc, 399, 158, 540, 40, L"Draws every sprite on a scanline. The Game Boy shows only the first ten, which makes sprites flicker.", secondary);
+        paragraph(dc, 399, 244, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
+        paragraph(dc, 399, 330, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
+        paragraph(dc, 376, 430, 560, 40, L"No sprite flicker and No slowdown can also be changed during play: press F10.", secondary);
+    } else if (page == Page::Hacks) {
+        // Credits: each hack is named with its authors, as they name themselves.
+        paragraph(dc, 399, 138, 540, 40, L"Mega Man World 5 DX, the Game Boy Color colorization by Kensu William and Marc Max. Tick it and choose their patch file, mmw5dx_v1_6_2.bps.", secondary);
+        paragraph(dc, 399, 218, 540, 120, L"Mega Man World 5: Mega Buster Restoration by Tony Jih (tonyjih), with the Mega Buster Mk II icon and fully charged shot palette by Kensuyjin33. Buy the Mega Buster Mk II in Dr. Light's Laboratory for 120 P-Chips; Select on the pause menu then switches between the Mega Arm and the Mega Buster. Tick it and choose the patch for the game you play: switch_buster_v201.ips, or switch_buster_dx_v201.ips for Mega Man V DX.", secondary);
+        paragraph(dc, 376, 354, 560, 40, L"The patch files are not part of this recomp and are not downloaded for you. Get each one from its authors, then tick the hack and choose the file.", secondary);
     } else if (page == Page::Controls) {
         print(dc, 454, 132, 190, 30, action_font, L"Keyboard", white);
         print(dc, 740, 132, 190, 30, action_font, L"Controller", white);
@@ -398,8 +404,12 @@ void draw_surface(HDC dc) {
         }
         print(dc, 376, 440, 560, 24, body_font, L"These are the defaults. To change them, press F10 during play.", secondary);
     } else if (page == Page::Build) {
-        print(dc, 376, 302, 562, 22, mono_font, build_info.c_str(), cyan);
-        paragraph(dc, 376, 334, 562, 66, L"The game is built on this PC from your own ROM. The build and work folders contain it, so do not share them. Rebuild after updating to a new version; your saves are kept.", secondary);
+        // One line for the game, and one for the hacks built beside it.
+        const size_t split = build_info.find(L'\n');
+        const bool hacks = split != std::wstring::npos;
+        print(dc, 376, 302, 562, 22, mono_font, build_info.substr(0, split).c_str(), cyan);
+        if (hacks) print(dc, 376, 324, 562, 22, mono_font, build_info.substr(split + 1).c_str(), cyan);
+        paragraph(dc, 376, hacks ? 356 : 334, 562, 66, L"The game is built on this PC from your own ROM. The build and work folders contain it, so do not share them. Rebuild after updating to a new version; your saves are kept.", secondary);
     }
 }
 } // namespace

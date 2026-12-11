@@ -8,10 +8,10 @@
 #include <string>
 
 namespace launcher_view {
-enum class Page { Home, Enhancements, Controls, Build, All };
+enum class Page { Home, Enhancements, Hacks, Controls, Build, All };
 enum class Stage { NeedRom, Outdated, Building, Ready, Failed };
 // Control ids the view treats specially.
-enum Command { Primary = 1, Secondary = 103, Status = 150, Home = 210, Enhancements, Controls, Build };
+enum Command { Primary = 1, Secondary = 103, Status = 150, Home = 210, Enhancements, Hacks, Controls, Build };
 
 RECT initial_bounds(DWORD style);
 void enable_dpi();
