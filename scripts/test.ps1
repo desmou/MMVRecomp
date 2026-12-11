@@ -5,11 +5,13 @@ param([switch]$Record)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'build\MegaManV.exe'
+$dxExe = Join-Path $root 'build\MegaManVDX.exe'
 if (-not (Test-Path $exe)) { throw 'Build first: scripts\build.ps1' }
 $tests = Join-Path $root 'tests'
 $failed = 0
 
-function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hashtable]$environment, [string]$autosave) {
+function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hashtable]$environment, [string]$autosave,
+                      [string]$game = $exe, [string]$saveName = 'MegaManV.autosave') {
     $expected = [ordered]@{}
     foreach ($line in Get-Content (Join-Path $tests $framesFile)) {
         if ($line -match '^(\d+)=([0-9A-Fa-f]+)$') { $expected[$Matches[1]] = $Matches[2].ToUpper() }
@@ -20,12 +22,12 @@ function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hasht
     $dir = Join-Path $root "work\test-$name"
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     New-Item -ItemType Directory -Force $dir | Out-Null
-    if ($autosave) { Copy-Item (Join-Path $tests $autosave) (Join-Path $dir 'MegaManV.autosave') }
+    if ($autosave) { Copy-Item (Join-Path $tests $autosave) (Join-Path $dir $saveName) }
     $log = Join-Path $dir 'run.log'
     $saved = @{}
     foreach ($key in $environment.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $environment[$key]) }
     try {
-        $p = Start-Process -FilePath $exe -WorkingDirectory $dir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+        $p = Start-Process -FilePath $game -WorkingDirectory $dir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
             -ArgumentList "--headless --no-audio --limit-frames $last --input $input --dump-frames $($frames -join ',') --screenshot-prefix t --save-dir `"$dir`" --report-interpreter-hotspots"
     } finally {
         foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
@@ -65,6 +67,18 @@ Invoke-Route 'no-slowdown' 'route1.input' 'route1-noslowdown.frames' @{ MMV_NO_S
 #    selected in turn with quick-switch.
 Invoke-Route 'save-and-weapons' 'route2.input' 'route2.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '1'
     MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() } 'route2.autosave'
+
+# Mega Man V DX, when it has been built (scripts\build.ps1 -Dx <patch>): the same
+# four checks on its own routes. Its saved progress is in MegaManVDX.autosave.
+if (Test-Path $dxExe) {
+    Invoke-Route 'dx-original' 'dx-route1.input' 'dx-route1.frames' $plain $null $dxExe
+    Invoke-Route 'dx-sprites' 'dx-route1.input' 'dx-route1.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '1'; MMV_TEST_SPRITE_SELECT_LIMIT = '1' } $null $dxExe
+    Invoke-Route 'dx-no-slowdown' 'dx-route1.input' 'dx-route1-noslowdown.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '1' } $null $dxExe
+    Invoke-Route 'dx-save-and-weapons' 'dx-route2.input' 'dx-route2.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '1'
+        MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-route2.actions') -Raw).Trim() } 'route2.autosave' $dxExe 'MegaManVDX.autosave'
+} else {
+    Write-Host 'SKIP Mega Man V DX: not built. Build it with scripts\build.ps1 -Dx <patch>.'
+}
 
 if ($failed) { throw "$failed test(s) failed." }
 if (-not $Record) { Write-Host 'All tests passed.' }
