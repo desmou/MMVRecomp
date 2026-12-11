@@ -94,13 +94,24 @@ if (-not (Select-String -Path (Join-Path $bundle 'runtime\include\gbrt.h') -Patt
 }
 ($pins['gb-recompiled'] + ' ' + (Get-FileHash $patch -Algorithm SHA256).Hash.ToLower()) | Set-Content (Join-Path $bundle '.mmv-prepared') -Encoding ascii
 
-# 4. What the download was made from
+# 4. What RecompLauncher and the launcher read beside the program
+#    recomplauncher.json must be at the top of every download: without it
+#    RecompLauncher cannot set the game up. BUILD_ID is the id of what this
+#    version builds; the launcher compares it with a finished build's stamp.
+$manifest = Join-Path $stage 'recomplauncher.json'
+if (-not (Test-Path $manifest)) { throw 'recomplauncher.json is missing from the download.' }
+$null = Get-Content $manifest -Raw | ConvertFrom-Json
+$buildId = & (Join-Path $stage 'scripts\build.ps1') -PrintBuildId
+if ($buildId -notmatch '^[0-9a-f]{16}$') { throw 'scripts\build.ps1 -PrintBuildId gave no build id.' }
+Set-Content (Join-Path $stage 'BUILD_ID') $buildId -Encoding ascii
+
+# 5. What the download was made from
 $commit = (git -C $root rev-parse HEAD).Trim()
 $dirty = if (git -C $root status --porcelain) { ' (with uncommitted changes)' } else { '' }
 @("MMVRecomp $version $commit$dirty", "gb-recompiled $($pins['gb-recompiled']) + patches/gb-recompiled-runtime.patch") |
     Set-Content (Join-Path $stage 'SOURCE_REVISIONS') -Encoding ascii
 
-# 5. Zip and checksum
+# 6. Zip and checksum
 $zip = Join-Path $dist "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 & $tar -a -cf $zip -C $dist $name
