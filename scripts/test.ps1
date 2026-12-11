@@ -52,6 +52,7 @@ function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hasht
     else { Write-Host "PASS $name ($($frames.Count) frames)" }
 }
 
+# Every case sets all three switches, so a player's saved settings cannot change the result.
 $plain = @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '0' }
 # 1. Unmodified behaviour: hashes come from a build pixel-checked against PyBoy.
 Invoke-Route 'original' 'route1.input' 'route1.frames' $plain $null
@@ -59,10 +60,11 @@ Invoke-Route 'original' 'route1.input' 'route1.frames' $plain $null
 #    even when all but one sprite per line go through the extra-sprite path.
 Invoke-Route 'sprites' 'route1.input' 'route1.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '1'; MMV_TEST_SPRITE_SELECT_LIMIT = '1' } $null
 # 3. Slowdown removal: same route, frames arrive sooner.
-Invoke-Route 'no-slowdown' 'route1.input' 'route1-noslowdown.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '0' } $null
+Invoke-Route 'no-slowdown' 'route1.input' 'route1-noslowdown.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '1' } $null
 # 4. Automatic save pre-fills the password screen; then every owned weapon is
 #    selected in turn with quick-switch.
-Invoke-Route 'save-and-weapons' 'route2.input' 'route2.frames' @{ MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() } 'route2.autosave'
+Invoke-Route 'save-and-weapons' 'route2.input' 'route2.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '1'
+    MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() } 'route2.autosave'
 
 if ($failed) { throw "$failed test(s) failed." }
 if (-not $Record) { Write-Host 'All tests passed.' }
