@@ -1,0 +1,26 @@
+# frame=hash for tests/buster-route.input on Mega Man V with Mega Buster Restoration.
+# A saved game is loaded, the Mega Buster Mk II is bought, Select on the pause menu switches to it,
+# it fires plain and charged shots, and quick-switch goes round the weapons and back to it.
+# Frames up to 5790 are pixel-identical to PyBoy running the patched ROM, 7 of the 14 one frame
+# later here than there. The later frames follow quick-switch, which only exists here.
+1400=D175DDDD
+2284=C6CC893D
+3440=90080CBD
+3700=1768DCE2
+4540=096252DD
+5090=CAD9CA9D
+5200=7ACCADE0
+5300=0A762620
+5460=ADE742BD
+5508=98694D22
+5644=57ECE6DD
+5650=1CA3456F
+5664=25218D30
+5790=5CC580BD
+5950=4A5B68FD
+6010=9A440ABD
+6070=3713F13D
+6130=5B183C62
+6190=E3FE43FD
+6258=8AE89420
+6300=DBD058A0

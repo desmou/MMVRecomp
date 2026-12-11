@@ -6,12 +6,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'build\MegaManV.exe'
 $dxExe = Join-Path $root 'build\MegaManVDX.exe'
+$busterExe = Join-Path $root 'build\MegaManVBuster.exe'
+$dxBusterExe = Join-Path $root 'build\MegaManVDXBuster.exe'
 if (-not (Test-Path $exe)) { throw 'Build first: scripts\build.ps1' }
 $tests = Join-Path $root 'tests'
 $failed = 0
 
+# $fixed: the expected frames belong to another game's test, so -Record leaves them alone.
+# $savedAfter: what the automatic save must hold when the run ends.
 function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hashtable]$environment, [string]$autosave,
-                      [string]$game = $exe, [string]$saveName = 'MegaManV.autosave') {
+                      [string]$game = $exe, [string]$saveName = 'MegaManV.autosave', [switch]$fixed, [string]$savedAfter) {
     $expected = [ordered]@{}
     foreach ($line in Get-Content (Join-Path $tests $framesFile)) {
         if ($line -match '^(\d+)=([0-9A-Fa-f]+)$') { $expected[$Matches[1]] = $Matches[2].ToUpper() }
@@ -38,7 +42,7 @@ function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hasht
     foreach ($line in Get-Content $log) {
         if ($line -match 'Frame (\d+) hash: ([0-9A-F]+)') { $actual[$Matches[1]] = $Matches[2] }
     }
-    if ($Record) {
+    if ($Record -and -not $fixed) {
         $header = Get-Content (Join-Path $tests $framesFile) | Where-Object { $_ -match '^#' }
         @($header) + ($frames | ForEach-Object { "$_=$($actual[$_])" }) | Set-Content (Join-Path $tests $framesFile) -Encoding ascii
         Write-Host "RECORDED $name ($($frames.Count) frames)"
@@ -50,6 +54,10 @@ function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hasht
     }
     $fallback = Get-Content $log | Where-Object { $_ -match '^\[INTERP\] Summary' }
     if ($fallback) { Write-Host "  $name $fallback" }
+    if ($savedAfter) {
+        $kept = @(Get-Content (Join-Path $dir $saveName) -ErrorAction SilentlyContinue)
+        if ($kept.Count -lt 2 -or $kept[1] -ne $savedAfter) { $bad++; Write-Host "  $name automatic save holds '$($kept[1])', expected '$savedAfter'" }
+    }
     if ($bad) { $script:failed++; Write-Host "FAIL $name ($bad of $($frames.Count) frames differ)" }
     else { Write-Host "PASS $name ($($frames.Count) frames)" }
 }
@@ -78,6 +86,33 @@ if (Test-Path $dxExe) {
         MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-route2.actions') -Raw).Trim() } 'route2.autosave' $dxExe 'MegaManVDX.autosave'
 } else {
     Write-Host 'SKIP Mega Man V DX: not built. Build it with scripts\build.ps1 -Dx <patch>.'
+}
+
+# Mega Buster Restoration, when it has been built (scripts\build.ps1 -Buster <patch>).
+# Until the Mega Buster Mk II is bought the game must play exactly as it does
+# without the patch, so the first two checks use the unpatched game's frames.
+# The third buys the Mk II in Dr. Light's lab, switches to it on the pause
+# screen, fires it, and goes round the weapons with quick-switch. The automatic
+# save must then hold the purchase: 3 P-chips left and the Mk II flag set.
+$weapons = @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '1' }
+$bought = '0300000000000100000000030000'
+if (Test-Path $busterExe) {
+    Invoke-Route 'buster-original' 'route1.input' 'route1.frames' $plain $null $busterExe -fixed
+    Invoke-Route 'buster-save-and-weapons' 'route2.input' 'route2.frames' ($weapons + @{
+        MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() }) 'route2.autosave' $busterExe -fixed
+    Invoke-Route 'buster-mk2' 'buster-route.input' 'buster-route.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'
+        MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'buster-route.actions') -Raw).Trim() } 'route2.autosave' $busterExe -savedAfter $bought
+} else {
+    Write-Host 'SKIP Mega Buster Restoration: not built. Build it with scripts\build.ps1 -Buster <patch>.'
+}
+if (Test-Path $dxBusterExe) {
+    Invoke-Route 'dx-buster-original' 'dx-route1.input' 'dx-route1.frames' $plain $null $dxBusterExe -fixed
+    Invoke-Route 'dx-buster-save-and-weapons' 'dx-route2.input' 'dx-route2.frames' ($weapons + @{
+        MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-route2.actions') -Raw).Trim() }) 'route2.autosave' $dxBusterExe 'MegaManVDX.autosave' -fixed
+    Invoke-Route 'dx-buster-mk2' 'dx-buster-route.input' 'dx-buster-route.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'
+        MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-buster-route.actions') -Raw).Trim() } 'route2.autosave' $dxBusterExe 'MegaManVDX.autosave' -savedAfter $bought
+} else {
+    Write-Host 'SKIP Mega Buster Restoration for Mega Man V DX: not built. Build it with scripts\build.ps1 -BusterDx <patch>.'
 }
 
 if ($failed) { throw "$failed test(s) failed." }
