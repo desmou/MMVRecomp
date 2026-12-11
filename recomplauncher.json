@@ -11,12 +11,20 @@
       "label": "Mega Man V (USA) (SGB Enhanced) Game Boy ROM: .gb",
       "formats": [{"type": "file", "extensions": ["gb", "sgb"]}],
       "dumps": [{"name": "USA", "size": 524288, "crc32": "72e6d21d"}]
+    },
+    {
+      "id": "dx",
+      "role": "other",
+      "optional": true,
+      "label": "Mega Man World 5 DX patch: mmw5dx_v1_6_2.bps",
+      "help": "Optional. Adds Mega Man V DX, the Game Boy Color colorization by Kensu William and Marc Max. Download their patch from marcrobledo.com and choose the .bps file.",
+      "formats": [{"type": "file", "extensions": ["bps"]}]
     }
   ],
   "start": {"program": ["MegaManVRecomp.exe"], "args": ["--play"]},
   "prepare": {
     "program": ["MegaManVRecomp.exe"],
-    "args": ["--prepare", "--game={input:game}"],
+    "args": ["--prepare", "--game={input:game}", "--dx={input:dx}"],
     "label": "Build the game from your ROM",
     "keeps_copy": true,
     "done": ["{data}/build/MegaManV.exe", "{data}/build/launcher-build.json"],
@@ -48,10 +56,22 @@
       "id": "launcher",
       "format": "ini",
       "file": [{"path": "{data}/settings/launcher.ini"}],
-      "new": {"autosave": "1"}
+      "new": {"autosave": "1", "dx": "0"}
     }
   ],
   "settings": [
+    {
+      "id": "version",
+      "label": "Version",
+      "group": "Game",
+      "help": "Mega Man V DX is the Game Boy Color colorization by Kensu William and Marc Max. It needs their patch, added in setup under Add-ons.",
+      "in": "launcher",
+      "choices": [
+        {"label": "Mega Man V", "set": {"dx": "0"}},
+        {"label": "Mega Man V DX", "set": {"dx": "1"}}
+      ],
+      "defaults": {"dx": "0"}
+    },
     {
       "id": "flicker",
       "label": "No sprite flicker",
@@ -112,7 +132,8 @@
   "exit_codes": {
     "64": "The game hasn't been built yet. Set it up with your ROM first.",
     "65": "The built game could not be started. Set it up again to rebuild it.",
-    "66": "The game's folder has letters this PC can't pass on to the game. Move the game to a library folder with a plain name."
+    "66": "The game's folder has letters this PC can't pass on to the game. Move the game to a library folder with a plain name.",
+    "67": "Mega Man V DX isn't set up yet. Add the Mega Man World 5 DX patch in setup, under Add-ons, or set Version back to Mega Man V."
   },
   "looks": {
     "allowed": false,
