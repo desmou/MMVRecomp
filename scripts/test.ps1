@@ -1,0 +1,68 @@
+# Headless regression tests. Each replays an input script and compares frame hashes.
+#   powershell -ExecutionPolicy Bypass -File scripts\test.ps1 [-Record]
+# -Record rewrites the expected hashes from the current build.
+param([switch]$Record)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$exe = Join-Path $root 'build\MegaManV.exe'
+if (-not (Test-Path $exe)) { throw 'Build first: scripts\build.ps1' }
+$tests = Join-Path $root 'tests'
+$failed = 0
+
+function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hashtable]$environment, [string]$autosave) {
+    $expected = [ordered]@{}
+    foreach ($line in Get-Content (Join-Path $tests $framesFile)) {
+        if ($line -match '^(\d+)=([0-9A-Fa-f]+)$') { $expected[$Matches[1]] = $Matches[2].ToUpper() }
+    }
+    $frames = @($expected.Keys)
+    $last = ($frames | ForEach-Object { [int]$_ } | Measure-Object -Maximum).Maximum
+    $input = (Get-Content (Join-Path $tests $route) -Raw).Trim()
+    $dir = Join-Path $root "work\test-$name"
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    if ($autosave) { Copy-Item (Join-Path $tests $autosave) (Join-Path $dir 'MegaManV.autosave') }
+    $log = Join-Path $dir 'run.log'
+    $saved = @{}
+    foreach ($key in $environment.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $environment[$key]) }
+    try {
+        $p = Start-Process -FilePath $exe -WorkingDirectory $dir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+            -ArgumentList "--headless --no-audio --limit-frames $last --input $input --dump-frames $($frames -join ',') --screenshot-prefix t --save-dir `"$dir`" --report-interpreter-hotspots"
+    } finally {
+        foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+    }
+    Get-Content "$log.err" | Add-Content $log
+    if ($p.ExitCode -ne 0) { throw "$name`: game exited with code $($p.ExitCode). See $log" }
+    $actual = @{}
+    foreach ($line in Get-Content $log) {
+        if ($line -match 'Frame (\d+) hash: ([0-9A-F]+)') { $actual[$Matches[1]] = $Matches[2] }
+    }
+    if ($Record) {
+        $header = Get-Content (Join-Path $tests $framesFile) | Where-Object { $_ -match '^#' }
+        @($header) + ($frames | ForEach-Object { "$_=$($actual[$_])" }) | Set-Content (Join-Path $tests $framesFile) -Encoding ascii
+        Write-Host "RECORDED $name ($($frames.Count) frames)"
+        return
+    }
+    $bad = 0
+    foreach ($f in $frames) {
+        if ($actual[$f] -ne $expected[$f]) { $bad++; Write-Host "  $name frame $f expected $($expected[$f]) got $($actual[$f])" }
+    }
+    $fallback = Get-Content $log | Where-Object { $_ -match '^\[INTERP\] Summary' }
+    if ($fallback) { Write-Host "  $name $fallback" }
+    if ($bad) { $script:failed++; Write-Host "FAIL $name ($bad of $($frames.Count) frames differ)" }
+    else { Write-Host "PASS $name ($($frames.Count) frames)" }
+}
+
+$plain = @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '0' }
+# 1. Unmodified behaviour: hashes come from a build pixel-checked against PyBoy.
+Invoke-Route 'original' 'route1.input' 'route1.frames' $plain $null
+# 2. Sprite-limit removal must not change a scene that never exceeds the limit,
+#    even when all but one sprite per line go through the extra-sprite path.
+Invoke-Route 'sprites' 'route1.input' 'route1.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '1'; MMV_TEST_SPRITE_SELECT_LIMIT = '1' } $null
+# 3. Slowdown removal: same route, frames arrive sooner.
+Invoke-Route 'no-slowdown' 'route1.input' 'route1-noslowdown.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '0' } $null
+# 4. Automatic save pre-fills the password screen; then every owned weapon is
+#    selected in turn with quick-switch.
+Invoke-Route 'save-and-weapons' 'route2.input' 'route2.frames' @{ MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() } 'route2.autosave'
+
+if ($failed) { throw "$failed test(s) failed." }
+if (-not $Record) { Write-Host 'All tests passed.' }

@@ -1,0 +1,6 @@
+* text=auto eol=lf
+# Windows batch files need CRLF: cmd.exe misreads LF-only scripts.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+# Applied with git apply to an LF checkout; keep byte-exact.
+*.patch -text

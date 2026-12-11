@@ -1,0 +1,70 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Mega Man V Recomp",
+  "repo": "desmou/MMVRecomp",
+  "system": {"windows": {"version": "10"}},
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Mega Man V (USA) (SGB Enhanced) Game Boy ROM: .gb",
+      "formats": [{"type": "file", "extensions": ["gb", "sgb"]}],
+      "dumps": [{"name": "USA", "size": 524288, "crc32": "72e6d21d"}]
+    }
+  ],
+  "start": {"program": ["scripts/launcher_play.cmd"]},
+  "prepare": {
+    "program": ["scripts/launcher_prepare.cmd"],
+    "args": ["{input:game}"],
+    "label": "Build the game from your ROM",
+    "done": ["{install}/build/launcher-build.json"]
+  },
+  "saves": ["{install}/build/saves"],
+  "folders": {
+    "game": [{"path": "{install}/build"}],
+    "saves": [{"path": "{install}/build/saves"}],
+    "logs": [{"path": "{install}/work"}]
+  },
+  "settings": [
+    {
+      "id": "flicker",
+      "label": "No sprite flicker",
+      "group": "Enhancements",
+      "help": "Draws every sprite on a scanline, not only the first ten the hardware allows.",
+      "in": "args",
+      "choices": [
+        {"label": "In-game setting", "args": []},
+        {"label": "On", "args": ["--flicker-fix-on"]},
+        {"label": "Off", "args": ["--flicker-fix-off"]}
+      ]
+    },
+    {
+      "id": "slowdown",
+      "label": "No slowdown",
+      "group": "Enhancements",
+      "help": "Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.",
+      "in": "args",
+      "choices": [
+        {"label": "In-game setting", "args": []},
+        {"label": "On", "args": ["--slowdown-fix-on"]},
+        {"label": "Off", "args": ["--slowdown-fix-off"]}
+      ]
+    },
+    {
+      "id": "autosave",
+      "label": "Automatic save",
+      "group": "Enhancements",
+      "help": "Saves progress as it changes and fills in the password screen for you.",
+      "in": "args",
+      "choices": [
+        {"label": "On", "args": []},
+        {"label": "Off", "args": ["--autosave-off"]}
+      ]
+    }
+  ],
+  "actions": [
+    {"id": "saves", "label": "Open saves", "open": "saves"},
+    {"id": "logs", "label": "Open build logs", "open": "logs"}
+  ]
+}

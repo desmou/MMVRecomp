@@ -1,0 +1,15 @@
+# ROMs and everything derived from them stay local
+*.gb
+*.gbc
+*.sgb
+/build/
+/work/
+/deps/
+/gb-recompiled/
+
+# Saves and save states written beside a locally built game
+*.autosave
+*.autosave.bak
+*.state[0-9]*
+*.sav
+!tests/*.autosave

@@ -1,0 +1,397 @@
+diff --git a/runtime/include/gbrt.h b/runtime/include/gbrt.h
+index 4c588b9..46790d0 100644
+--- a/runtime/include/gbrt.h
++++ b/runtime/include/gbrt.h
+@@ -56,6 +56,33 @@ typedef struct {
+  * ========================================================================== */
+ 
+ extern bool gbrt_trace_enabled;
++
++/* ---- Enhancement and game-port hooks ------------------------------------ */
++struct GBContext;
++#define GBRT_HOST_TRAP_ADDR 0xFEA0u
++#define GBRT_LAGFIX_DEFAULT_CYCLES (70224u * 3u)
++/** Draw every sprite on a scanline instead of the hardware's first ten.
++ *  Mode-3 timing still follows the first ten, so the guest sees no change. */
++extern bool gbrt_no_sprite_limit;
++/** Test knob: how many sprites per line count as "hardware" sprites (10). */
++extern int gbrt_sprite_select_limit;
++/** When nonzero, hold hardware time at the end of the last visible scanline
++ *  while the CPU is still busy, until it executes HALT or this many cycles
++ *  have been absorbed. Removes dropped game frames without changing timing
++ *  in frames that finish on time. */
++extern uint32_t gbrt_lagfix_max_cycles;
++extern uint64_t gbrt_lagfix_frames;
++/** Called when the guest executes HALT; next_pc is the address after it. */
++extern void (*gbrt_halt_hook)(struct GBContext* ctx, uint16_t next_pc);
++/** Called when the guest jumps or returns to GBRT_HOST_TRAP_ADDR. The runtime
++ *  then performs a guest RET. */
++extern void (*gbrt_host_trap_hook)(struct GBContext* ctx);
++/** Called on the host side at the start of every frame. */
++extern void (*gbrt_frame_hook)(struct GBContext* ctx);
++/** Called when a bindable game action (0 or 1) is pressed. */
++extern void (*gbrt_game_action_hook)(struct GBContext* ctx, int action);
++/** Resolve a file name inside the save directory (platform layer). */
++void gb_platform_get_save_path(char* buffer, size_t size, const char* filename);
+ extern bool gbrt_log_lcd_transitions;
+ extern bool gbrt_dispatch_fallback_tracking_enabled;
+ extern bool gbrt_rgb_framebuffer_enabled;
+diff --git a/runtime/src/gbrt.c b/runtime/src/gbrt.c
+index cb01b84..53e46b3 100644
+--- a/runtime/src/gbrt.c
++++ b/runtime/src/gbrt.c
+@@ -4625,6 +4625,16 @@ void gbrt_execute_dispatch_fallback(GBContext* ctx,
+         return;
+     }
+ 
++    if (addr == GBRT_HOST_TRAP_ADDR && gbrt_host_trap_hook) {
++        gbrt_host_trap_hook(ctx);
++        const uint8_t lo = gb_read8(ctx, ctx->sp);
++        const uint8_t hi = gb_read8(ctx, (uint16_t)(ctx->sp + 1));
++        ctx->sp = (uint16_t)(ctx->sp + 2);
++        ctx->pc = (uint16_t)(lo | (hi << 8));
++        gb_tick(ctx, 16);
++        return;
++    }
++
+     const uint64_t instructions_before = ctx->total_interpreter_instructions;
+     const uint32_t cycles_before = ctx->cycles;
+     gbrt_note_dispatch_fallback(ctx, bank, addr);
+@@ -5152,8 +5162,56 @@ static uint32_t gb_halt_fast_forward_cycles(GBContext* ctx, uint32_t run_start,
+     return cycles;
+ }
+ 
++bool gbrt_no_sprite_limit = true;
++int gbrt_sprite_select_limit = 10;
++uint32_t gbrt_lagfix_max_cycles = GBRT_LAGFIX_DEFAULT_CYCLES;
++uint64_t gbrt_lagfix_frames = 0;
++void (*gbrt_halt_hook)(GBContext* ctx, uint16_t next_pc) = NULL;
++void (*gbrt_host_trap_hook)(GBContext* ctx) = NULL;
++void (*gbrt_frame_hook)(GBContext* ctx) = NULL;
++void (*gbrt_game_action_hook)(GBContext* ctx, int action) = NULL;
++
++/* Returns true while hardware time is being held for a late game frame. */
++static bool gbrt_lagfix_step(GBContext* ctx, uint32_t cycles) {
++    static bool frozen = false;
++    static bool armed = false;
++    static uint32_t budget = 0;
++    const GBPPU* ppu = (const GBPPU*)ctx->ppu;
++    if (!ppu) return false;
++    const bool dma_busy = ctx->dma.active || ctx->dma.pending;
++    if (frozen) {
++        if (ctx->halted || dma_busy || budget < cycles) {
++            frozen = false;
++            return false;
++        }
++        budget -= cycles;
++        return true;
++    }
++    if (ppu->ly == 143 && ppu->visible_mode == PPU_MODE_HBLANK &&
++        (ctx->io[0x40] & 0x80)) {
++        if (!armed) {
++            armed = true;
++            if (!ctx->halted && !dma_busy) {
++                frozen = true;
++                budget = gbrt_lagfix_max_cycles;
++                gbrt_lagfix_frames++;
++                return true;
++            }
++        }
++    } else {
++        armed = false;
++    }
++    return false;
++}
++
+ void gb_tick(GBContext* ctx, uint32_t cycles) {
+     static uint32_t last_log = 0;
++    if (gbrt_lagfix_max_cycles != 0 && !gbrt_benchmark_fast_tick_enabled &&
++        gbrt_lagfix_step(ctx, cycles)) {
++        if (ctx->ime && (ctx->io[0x0F] & ctx->io[0x80] & 0x1F)) ctx->stopped = 1;
++        if (ctx->ime_pending) { ctx->ime = 1; ctx->ime_pending = 0; }
++        return;
++    }
+ #ifdef GBRT_ENABLE_PERFORMANCE_COUNTERS
+     gbrt_profile_note_tick(ctx, cycles);
+ #endif
+@@ -5513,6 +5571,7 @@ void gb_reset_frame(GBContext* ctx) {
+     }
+     ctx->frame_done = 0;
+     ctx->frame_cycles = 0;
++    if (gbrt_frame_hook) gbrt_frame_hook(ctx);
+     ctx->frame_dispatch_fallbacks = 0;
+     ctx->frame_first_fallback_bank = 0;
+     ctx->frame_first_fallback_addr = 0;
+@@ -5535,6 +5594,7 @@ void gb_halt(GBContext* ctx) { ctx->halted = 1; }
+ 
+ void gbrt_execute_halt(GBContext* ctx, uint16_t next_pc, uint32_t cycles) {
+     ctx->pc = next_pc;
++    if (gbrt_halt_hook) gbrt_halt_hook(ctx, next_pc);
+     if (!ctx->ime &&
+         (gb_read8(ctx, 0xFFFF) & gb_read8(ctx, 0xFF0F) & 0x1F)) {
+         ctx->halted = 0;
+diff --git a/runtime/src/platform_sdl.cpp b/runtime/src/platform_sdl.cpp
+index 9e4eeb7..406b8f7 100644
+--- a/runtime/src/platform_sdl.cpp
++++ b/runtime/src/platform_sdl.cpp
+@@ -114,7 +114,9 @@ typedef enum GBInputAction {
+     GB_INPUT_ACTION_TOGGLE_MUTE = 15,
+     GB_INPUT_ACTION_TOGGLE_MENU = 16,
+     GB_INPUT_ACTION_TOGGLE_PORT_UI = 17,
+-    GB_INPUT_ACTION_COUNT = 18,
++    GB_INPUT_ACTION_GAME_PREVIOUS = 18,
++    GB_INPUT_ACTION_GAME_NEXT = 19,
++    GB_INPUT_ACTION_COUNT = 20,
+ } GBInputAction;
+ typedef enum GBInputBindingKind {
+     GB_INPUT_BINDING_NONE = 0,
+@@ -208,6 +210,8 @@ static const char* g_input_action_names[GB_INPUT_ACTION_COUNT] = {
+     "Toggle Mute",
+     "Toggle Menu",
+     "Toggle Game Panel",
++    "Previous Weapon",
++    "Next Weapon",
+ };
+ 
+ static bool has_interpreter_activity(const GBContext* ctx) {
+@@ -783,7 +787,7 @@ static std::string extract_path_leaf(const char* path) {
+ 
+ static std::string make_pref_storage_dir(const char* app_component) {
+     const char* safe_component = (app_component && app_component[0]) ? app_component : "runtime";
+-    char* pref_path = SDL_GetPrefPath("gbrecompiled", safe_component);
++    char* pref_path = SDL_GetPrefPath("MegaManVRecomp", safe_component);
+     if (!pref_path) {
+         return std::string();
+     }
+@@ -839,6 +843,8 @@ static const char* input_action_config_name(GBInputAction action) {
+         case GB_INPUT_ACTION_TOGGLE_MUTE: return "toggle_mute";
+         case GB_INPUT_ACTION_TOGGLE_MENU: return "toggle_menu";
+         case GB_INPUT_ACTION_TOGGLE_PORT_UI: return "toggle_port_ui";
++        case GB_INPUT_ACTION_GAME_PREVIOUS: return "game_previous";
++        case GB_INPUT_ACTION_GAME_NEXT: return "game_next";
+         case GB_INPUT_ACTION_COUNT:
+         default:
+             return "unknown";
+@@ -943,6 +949,8 @@ static void set_default_input_bindings(void) {
+     g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_MUTE][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_M);
+     g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_MENU][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_F10);
+     g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_PORT_UI][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_F2);
++    g_keyboard_bindings[GB_INPUT_ACTION_GAME_PREVIOUS][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_Q);
++    g_keyboard_bindings[GB_INPUT_ACTION_GAME_NEXT][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_E);
+ 
+     g_controller_bindings[GB_INPUT_ACTION_UP][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_DPAD_UP);
+     g_controller_bindings[GB_INPUT_ACTION_UP][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_NEGATIVE, SDL_CONTROLLER_AXIS_LEFTY);
+@@ -953,9 +961,9 @@ static void set_default_input_bindings(void) {
+     g_controller_bindings[GB_INPUT_ACTION_RIGHT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+     g_controller_bindings[GB_INPUT_ACTION_RIGHT][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_LEFTX);
+     g_controller_bindings[GB_INPUT_ACTION_A][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_B);
+-    g_controller_bindings[GB_INPUT_ACTION_A][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
++    g_controller_bindings[GB_INPUT_ACTION_GAME_NEXT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+     g_controller_bindings[GB_INPUT_ACTION_B][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_A);
+-    g_controller_bindings[GB_INPUT_ACTION_B][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
++    g_controller_bindings[GB_INPUT_ACTION_GAME_PREVIOUS][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+     g_controller_bindings[GB_INPUT_ACTION_SELECT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_BACK);
+     g_controller_bindings[GB_INPUT_ACTION_START][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_START);
+     g_controller_bindings[GB_INPUT_ACTION_FAST_FORWARD][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
+@@ -1044,6 +1052,16 @@ static void load_runtime_preferences(void) {
+                     continue;
+                 }
+ 
++                if (strcmp(key, "enhance.no_sprite_flicker") == 0) {
++                    gbrt_no_sprite_limit = strtol(value, NULL, 10) != 0;
++                    continue;
++                }
++                if (strcmp(key, "enhance.no_slowdown") == 0) {
++                    gbrt_lagfix_max_cycles =
++                        strtol(value, NULL, 10) != 0 ? GBRT_LAGFIX_DEFAULT_CYCLES : 0;
++                    continue;
++                }
++
+                 bool is_keyboard = strncmp(key, "keyboard.", 9) == 0;
+                 bool is_controller = strncmp(key, "controller.", 11) == 0;
+                 if (!is_keyboard && !is_controller) {
+@@ -1183,6 +1201,8 @@ static void save_runtime_preferences(void) {
+             g_audio_volume_percent.load(std::memory_order_relaxed));
+     fprintf(file, "audio.device_name=%s\n", g_audio_target_device_name.c_str());
+     fprintf(file, "savestate.slot=%d\n", g_savestate_slot);
++    fprintf(file, "enhance.no_sprite_flicker=%d\n", gbrt_no_sprite_limit ? 1 : 0);
++    fprintf(file, "enhance.no_slowdown=%d\n", gbrt_lagfix_max_cycles != 0 ? 1 : 0);
+ 
+     for (int action = 0; action < GB_INPUT_ACTION_COUNT; action++) {
+         for (int slot = 0; slot < 2; slot++) {
+@@ -1320,6 +1340,14 @@ static void update_runtime_action_state(GBContext* ctx) {
+                     }
+                     break;
+ 
++                case GB_INPUT_ACTION_GAME_PREVIOUS:
++                case GB_INPUT_ACTION_GAME_NEXT:
++                    if (ctx != NULL && gbrt_game_action_hook != NULL && !g_show_menu) {
++                        gbrt_game_action_hook(
++                            ctx, action == GB_INPUT_ACTION_GAME_NEXT ? 1 : 0);
++                    }
++                    break;
++
+                 case GB_INPUT_ACTION_FAST_FORWARD:
+                 case GB_INPUT_ACTION_RIGHT:
+                 case GB_INPUT_ACTION_LEFT:
+@@ -2332,6 +2360,17 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
+ 
+         ImGui::Checkbox("Show Overlay", &g_show_overlay);
+         ImGui::Checkbox("Smooth Slow Frames", &g_smooth_lcd_transitions);
++
++        ImGui::Separator();
++        ImGui::TextDisabled("Enhancements");
++        if (ImGui::Checkbox("No Sprite Flicker", &gbrt_no_sprite_limit)) {
++            save_runtime_preferences();
++        }
++        bool no_slowdown = gbrt_lagfix_max_cycles != 0;
++        if (ImGui::Checkbox("No Slowdown", &no_slowdown)) {
++            gbrt_lagfix_max_cycles = no_slowdown ? GBRT_LAGFIX_DEFAULT_CYCLES : 0;
++            save_runtime_preferences();
++        }
+         if (ImGui::SliderInt("Speed %", &g_speed_percent, 10, 500)) {
+             reset_audio_output_buffer(true);
+         }
+@@ -3732,6 +3771,23 @@ void gb_platform_set_title(const char* title) {
+  * Save Data
+  * ========================================================================== */
+ 
++void gb_platform_get_save_path(char* buffer, size_t size, const char* filename) {
++    if (!buffer || size == 0) return;
++    buffer[0] = '\0';
++    if (!filename) return;
++    fs::path dir;
++    if (!g_persistence_dir.empty()) {
++        dir = fs::path(g_persistence_dir);
++    } else {
++        char* base_path = SDL_GetBasePath();
++        if (base_path) {
++            dir = fs::path(base_path);
++            SDL_free(base_path);
++        }
++    }
++    snprintf(buffer, size, "%s", (dir / filename).lexically_normal().string().c_str());
++}
++
+ static void sdl_get_persistent_path(char* buffer, size_t size, const char* rom_name, const char* extension) {
+     const std::string base_name = extract_path_leaf(rom_name);
+     const std::string suffix = (extension && extension[0]) ? extension : ".sav";
+@@ -4205,5 +4261,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
+ void gb_platform_set_screenshot_prefix(const char* prefix) { (void)prefix; }
+ 
+ void gb_platform_register_context(GBContext* ctx) { (void)ctx; }
++void gb_platform_get_save_path(char* buffer, size_t size, const char* filename) {
++    snprintf(buffer, size, "%s", filename ? filename : "");
++}
+ 
+ #endif /* GB_HAS_SDL2 */
+diff --git a/runtime/src/ppu.c b/runtime/src/ppu.c
+index d3f7060..60e1569 100644
+--- a/runtime/src/ppu.c
++++ b/runtime/src/ppu.c
+@@ -615,6 +615,16 @@ typedef struct {
+     uint8_t hi;
+ } ScanlineSprite;
+ 
++/* Sprites past the hardware's ten-per-line limit, kept apart from the
++ * selected list so mode-3 timing is unaffected. */
++static struct {
++    const GBPPU* owner;
++    uint8_t count;
++    uint8_t indices[30];
++    uint8_t x[30];
++    uint8_t y[30];
++} g_extra_line_sprites;
++
+ static void sort_scanline_sprites(ScanlineSprite* sprites, int sprite_count) {
+     for (int i = 1; i < sprite_count; i++) {
+         ScanlineSprite sprite = sprites[i];
+@@ -697,7 +707,8 @@ static void render_sprites_scanline(GBPPU* ppu,
+     uint8_t scanline = ppu->ly;
+     uint8_t sprite_height;
+     int sprite_count = 0;
+-    ScanlineSprite sprites[10];
++    ScanlineSprite sprites[40];
++    const int sprite_limit = gbrt_no_sprite_limit ? 40 : gbrt_sprite_select_limit;
+ 
+     if (!(ppu->latched_lcdc & LCDC_OBJ_ENABLE)) {
+         return;
+@@ -705,7 +716,7 @@ static void render_sprites_scanline(GBPPU* ppu,
+ 
+     sprite_height = (ppu->latched_lcdc & LCDC_OBJ_SIZE) ? 16 : 8;
+ 
+-    for (int i = 0; i < 40 && sprite_count < 10; i++) {
++    for (int i = 0; i < 40 && sprite_count < sprite_limit; i++) {
+         const OAMEntry* sprite = (const OAMEntry*)(ctx->oam + i * 4);
+         int sprite_y = (int)sprite->y - 16;
+ 
+@@ -903,9 +914,20 @@ static DotObjectPixel ppu_fetch_object_dot(const GBPPU* ppu,
+         return chosen;
+     }
+ 
+-    for (uint8_t slot = 0; slot < ppu->visible_sprite_count; ++slot) {
+-        const int oam_index = ppu->visible_sprite_indices[slot];
+-        const int screen_x = (int)ppu->visible_sprite_x[slot] - 8;
++    const unsigned extra_count =
++        (gbrt_no_sprite_limit && g_extra_line_sprites.owner == ppu)
++            ? g_extra_line_sprites.count : 0u;
++    const unsigned total_count = ppu->visible_sprite_count + extra_count;
++    for (unsigned slot_index = 0; slot_index < total_count; ++slot_index) {
++        const bool extra = slot_index >= ppu->visible_sprite_count;
++        const unsigned slot = extra ? slot_index - ppu->visible_sprite_count : slot_index;
++        const int oam_index = extra ? g_extra_line_sprites.indices[slot]
++                                    : ppu->visible_sprite_indices[slot];
++        const int sprite_oam_x = extra ? g_extra_line_sprites.x[slot]
++                                       : ppu->visible_sprite_x[slot];
++        const int sprite_oam_y = extra ? g_extra_line_sprites.y[slot]
++                                       : ppu->visible_sprite_y[slot];
++        const int screen_x = sprite_oam_x - 8;
+         const int sprite_pixel = (int)ppu->draw_x - screen_x;
+         if (sprite_pixel < 0 || sprite_pixel >= 8) {
+             continue;
+@@ -914,7 +936,7 @@ static DotObjectPixel ppu_fetch_object_dot(const GBPPU* ppu,
+         const size_t oam_offset = (size_t)oam_index * 4u;
+         const uint8_t tile_byte = ctx->oam[oam_offset + 2u];
+         const uint8_t flags = ctx->oam[oam_offset + 3u];
+-        int line = (int)ppu->ly - ((int)ppu->visible_sprite_y[slot] - 16);
++        int line = (int)ppu->ly - (sprite_oam_y - 16);
+         uint8_t tile = tile_byte;
+         uint8_t bank = 0;
+         if (ppu->line_sprite_height == 16) {
+@@ -1079,9 +1101,9 @@ static void ppu_render_background_span(GBPPU* ppu,
+ static void ppu_select_line_sprites(GBPPU* ppu, const GBContext* ctx) {
+     ppu->visible_sprite_count = 0;
+     ppu->line_sprite_height = (ppu->lcdc & LCDC_OBJ_SIZE) ? 16 : 8;
+-    for (uint8_t index = 0;
+-         index < 40 && ppu->visible_sprite_count < 10;
+-         ++index) {
++    g_extra_line_sprites.owner = ppu;
++    g_extra_line_sprites.count = 0;
++    for (uint8_t index = 0; index < 40; ++index) {
+         const size_t offset = (size_t)index * 4u;
+         const uint8_t y = ctx->oam[offset];
+         const int screen_y = (int)y - 16;
+@@ -1089,10 +1111,19 @@ static void ppu_select_line_sprites(GBPPU* ppu, const GBContext* ctx) {
+             (int)ppu->ly >= screen_y + ppu->line_sprite_height) {
+             continue;
+         }
+-        const uint8_t slot = ppu->visible_sprite_count++;
+-        ppu->visible_sprite_indices[slot] = index;
+-        ppu->visible_sprite_x[slot] = ctx->oam[offset + 1u];
+-        ppu->visible_sprite_y[slot] = y;
++        if (ppu->visible_sprite_count < gbrt_sprite_select_limit) {
++            const uint8_t slot = ppu->visible_sprite_count++;
++            ppu->visible_sprite_indices[slot] = index;
++            ppu->visible_sprite_x[slot] = ctx->oam[offset + 1u];
++            ppu->visible_sprite_y[slot] = y;
++        } else if (gbrt_no_sprite_limit) {
++            const uint8_t slot = g_extra_line_sprites.count++;
++            g_extra_line_sprites.indices[slot] = index;
++            g_extra_line_sprites.x[slot] = ctx->oam[offset + 1u];
++            g_extra_line_sprites.y[slot] = y;
++        } else {
++            break;
++        }
+     }
+ }
+ 

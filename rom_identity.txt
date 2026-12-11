@@ -1,0 +1,5 @@
+name=Mega Man V (USA) (SGB Enhanced).gb
+size=524288
+crc32=72e6d21d
+sha1=9a7da0e4d3f49e4a0b94e85cd64e28a687d81260
+sha256=7a108770a7c1ad592b52d0c46d7ead422d0a20961abaafca3d40086e3f2f588f

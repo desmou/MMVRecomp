@@ -1,0 +1,13 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Mega Man V",
+  "system": "Game Boy",
+  "type": "recomp",
+  "toolchain": "gb-recompiled",
+  "status": "exploring",
+  "project": "MegaManVGBRecomp",
+  "original": {
+    "region": "USA",
+    "sha1": "9a7da0e4d3f49e4a0b94e85cd64e28a687d81260"
+  }
+}

@@ -1,0 +1,28 @@
+@echo off
+rem Starts the built game with its saves in build\saves. RecompLauncher's Play
+rem runs this; it also works by double-click. See recomplauncher.json.
+rem Options: --flicker-fix-on|off  --slowdown-fix-on|off  --autosave-on|off
+rem Anything else is passed to the game.
+setlocal EnableExtensions
+set "ROOT=%~dp0.."
+set "EXTRA="
+if not exist "%ROOT%\build\MegaManV.exe" goto missing
+:next
+if "%~1"=="" goto run
+set "KNOWN="
+if /i "%~1"=="--flicker-fix-on" set "MMV_NO_SPRITE_FLICKER=1" & set "KNOWN=1"
+if /i "%~1"=="--flicker-fix-off" set "MMV_NO_SPRITE_FLICKER=0" & set "KNOWN=1"
+if /i "%~1"=="--slowdown-fix-on" set "MMV_NO_SLOWDOWN=1" & set "KNOWN=1"
+if /i "%~1"=="--slowdown-fix-off" set "MMV_NO_SLOWDOWN=0" & set "KNOWN=1"
+if /i "%~1"=="--autosave-on" set "MMV_AUTOSAVE=1" & set "KNOWN=1"
+if /i "%~1"=="--autosave-off" set "MMV_AUTOSAVE=0" & set "KNOWN=1"
+if not defined KNOWN set EXTRA=%EXTRA% %1
+shift
+goto next
+:run
+if not exist "%ROOT%\build\saves" mkdir "%ROOT%\build\saves"
+"%ROOT%\build\MegaManV.exe" --save-dir "%ROOT%\build\saves"%EXTRA%
+exit /b %errorlevel%
+:missing
+echo The game has not been built yet. Run scripts\build.ps1 with your ROM first.
+exit /b 1
