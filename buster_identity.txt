@@ -1,0 +1,20 @@
+# Mega Man World 5: Mega Buster Restoration 2.0.1 by Tony Jih (tonyjih), with the
+# Mega Buster Mk II icon and the fully charged shot palette by Kensuyjin33:
+# https://github.com/tonyjih/Mega-Man-World-5-Mega-Buster-Restoration
+# Their patches are not part of this project. The player supplies them, and the
+# build applies them to the player's own ROM. These values only identify the files.
+name=Mega Buster Restoration 2.0.1
+# The patch for Mega Man V (USA) and the ROM it makes
+patch_name=switch_buster_v201.ips
+patch_size=1254
+patch_sha256=67be8bffca75ac94a5e9a45c66b9736ab6c7b9952915219b1d63a6dd4da42d79
+rom_size=524288
+rom_crc32=e2619a37
+rom_sha1=e292ee1644710fb0be5a96f856d9fdb67f191200
+# The patch for Mega Man V DX (Mega Man World 5 DX 1.6.2) and the ROM it makes
+dx_patch_name=switch_buster_dx_v201.ips
+dx_patch_size=1574
+dx_patch_sha256=85cb5c8876b01a760676c9584e68202ddf86fd5c4bf99604aa25a4df0fb916a0
+dx_rom_size=1048576
+dx_rom_crc32=b996d1bf
+dx_rom_sha1=90310310ef7154894baa91471870f83039f860aa

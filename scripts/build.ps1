@@ -1,5 +1,5 @@
 # Builds Mega Man V from your own ROM.
-#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [-Rom <path>] [-Dx <patch>] [-Clean]
+#   powershell -ExecutionPolicy Bypass -File scripts\build.ps1 [-Rom <path>] [-Dx <patch>] [-Buster <patch>] [-BusterDx <patch>] [-Clean]
 # Needs cmake, ninja and clang (MinGW target), plus git in a source checkout.
 # -Rom takes the .gb file, or a .zip that holds it. Without it, the copy kept
 #  from the last build is used.
@@ -7,7 +7,14 @@
 #  comes in) and also builds Mega Man V DX, as MegaManVDX.exe beside the game.
 #  Without it, DX is rebuilt when an earlier build made it. The patch is by
 #  Kensu William and Marc Max and is not part of this project.
-# -Only base or -Only dx builds just that one of the two.
+# -Buster takes the Mega Buster Restoration patch for Mega Man V
+#  (switch_buster_v201.ips) and also builds the game with it, as
+#  MegaManVBuster.exe. -BusterDx takes the one for Mega Man V DX
+#  (switch_buster_dx_v201.ips) and builds MegaManVDXBuster.exe; it needs
+#  Mega Man V DX. Without them, each is rebuilt when an earlier build made it.
+#  The patches are by Tony Jih and are not part of this project.
+# -Only base, dx, buster or dxbuster builds just that game; several can be
+#  given with commas between them.
 # -FetchTools downloads the pinned build-tool pack when the tools are not
 #  installed. -Offline downloads nothing and says what is missing instead.
 # -Data <folder> keeps everything the build writes in that one folder, not
@@ -16,6 +23,8 @@
 param(
     [string]$Rom,
     [string]$Dx,
+    [string]$Buster,
+    [string]$BusterDx,
     [string]$Only,
     [string]$Data,
     [switch]$Clean,
@@ -55,9 +64,15 @@ function Invoke-Logged([string]$log, [string]$exe, [string[]]$arguments) {
     }
 }
 
-if ($Only -and $Only -notin 'base', 'dx') { throw '-Only takes base or dx.' }
+# The games this build may make: all four, or the ones -Only names.
+$all = 'base', 'dx', 'buster', 'dxbuster'
+$onlyGames = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($name in $onlyGames) { if ($name -notin $all) { throw '-Only takes base, dx, buster or dxbuster.' } }
+$want = @{}
+foreach ($name in $all) { $want[$name] = $onlyGames.Count -eq 0 -or $name -in $onlyGames }
 $identity = Read-KeyValues (Join-Path $root 'rom_identity.txt')
 $dxIdentity = Read-KeyValues (Join-Path $root 'dx_identity.txt')
+$busterIdentity = Read-KeyValues (Join-Path $root 'buster_identity.txt')
 $pins = Read-KeyValues (Join-Path $root 'framework_pins.txt')
 $framework = Join-Path $root 'gb-recompiled'
 $patch = Join-Path $root 'patches\gb-recompiled-runtime.patch'
@@ -67,7 +82,9 @@ $patch = Join-Path $root 'patches\gb-recompiled-runtime.patch'
 # Bump "format" when this script changes what a build produces.
 $parts = @('format=2', "framework=$($pins['gb-recompiled'])", "sdl2=$($pins['sdl2'])")
 foreach ($file in $patch, (Join-Path $root 'src\mmv_enhancements.c'), (Join-Path $root 'entry_points.txt'),
-                  (Join-Path $root 'entry_points_dx.txt'), (Join-Path $root 'dx_identity.txt')) {
+                  (Join-Path $root 'entry_points_dx.txt'), (Join-Path $root 'dx_identity.txt'),
+                  (Join-Path $root 'entry_points_buster.txt'), (Join-Path $root 'entry_points_dxbuster.txt'),
+                  (Join-Path $root 'buster_identity.txt')) {
     $parts += (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
 }
 $digest = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes($parts -join ' '))
@@ -93,6 +110,10 @@ $stamp = Join-Path $out 'launcher-build.json'
 $keptRom = Join-Path $out 'MegaManV.gb'
 $dxStamp = Join-Path $out 'launcher-build-dx.json'
 $keptDx = Join-Path $out 'MegaManVDX.gbc'
+$busterStamp = Join-Path $out 'launcher-build-buster.json'
+$keptBuster = Join-Path $out 'MegaManVBuster.gb'
+$dxBusterStamp = Join-Path $out 'launcher-build-dxbuster.json'
+$keptDxBuster = Join-Path $out 'MegaManVDXBuster.gbc'
 $sdlVersion = $pins['sdl2']
 $sdlPrefix = Join-Path $deps "SDL2-$sdlVersion\x86_64-w64-mingw32"
 New-Item -ItemType Directory -Force $work, $deps | Out-Null
@@ -158,10 +179,11 @@ function Get-Sha256([byte[]]$bytes) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { return -join ($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
 }
-function Test-DxRom([string]$path) {
-    return (Get-Item -LiteralPath $path).Length -eq [int64]$dxIdentity['rom_size'] -and
-        (Get-FileHash -LiteralPath $path -Algorithm SHA1).Hash.ToLower() -eq $dxIdentity['rom_sha1']
+function Test-PatchedRom([string]$path, [string]$size, [string]$sha1) {
+    return (Get-Item -LiteralPath $path).Length -eq [int64]$size -and
+        (Get-FileHash -LiteralPath $path -Algorithm SHA1).Hash.ToLower() -eq $sha1
 }
+function Test-DxRom([string]$path) { return Test-PatchedRom $path $dxIdentity['rom_size'] $dxIdentity['rom_sha1'] }
 # Applies a BPS patch to $source and returns the patched bytes.
 function Invoke-BpsPatch([byte[]]$bps, [byte[]]$source) {
     $state = @{ at = 4 }
@@ -212,8 +234,8 @@ function Invoke-BpsPatch([byte[]]$bps, [byte[]]$source) {
     return ,$target
 }
 $dxRom = Join-Path $work 'rom-dx.gbc'
-$buildDx = $false
-if ($Dx -and $Only -ne 'base') {
+$haveDx = $false
+if ($Dx -and ($want.dx -or $want.dxbuster)) {
     if (-not (Test-Path -LiteralPath $Dx -PathType Leaf)) { Stop-WrongPatch 'That file could not be opened.' }
     $Dx = (Resolve-Path -LiteralPath $Dx).ProviderPath
     $size = ([int]$dxIdentity['patch_size']).ToString('N0', [Globalization.CultureInfo]::InvariantCulture)
@@ -241,18 +263,109 @@ if ($Dx -and $Only -ne 'base') {
     }
     [IO.File]::WriteAllBytes($dxRom, (Invoke-BpsPatch $bps ([IO.File]::ReadAllBytes($romCopy))))
     if (-not (Test-DxRom $dxRom)) { throw 'Applying the DX patch did not give Mega Man World 5 DX 1.6.2.' }
-    $buildDx = $true
-} elseif ($Only -ne 'base' -and (Test-Path -LiteralPath $keptDx) -and (Test-DxRom $keptDx)) {
+    $haveDx = $true
+} elseif (($want.dx -or $want.dxbuster) -and (Test-Path -LiteralPath $keptDx) -and (Test-DxRom $keptDx)) {
     Copy-Item -LiteralPath $keptDx $dxRom -Force
-    $buildDx = $true
-} elseif ($Only -eq 'dx') {
+    $haveDx = $true
+}
+if ('dx' -in $onlyGames -and -not $haveDx) {
     throw "Choose the Mega Man World 5 DX patch ($($dxIdentity['patch_name'])) to build Mega Man V DX."
 }
-$buildBase = $Only -ne 'dx'
+$buildBase = $want.base
+$buildDx = $haveDx -and $want.dx
+
+# 1c. Mega Buster Restoration: the player's patches applied to the ROM and to
+#     the DX ROM, else the patched ROMs the last build kept.
+# Applies an IPS patch to $source and returns the patched bytes.
+function Invoke-IpsPatch([byte[]]$ips, [byte[]]$source) {
+    if ($ips.Length -lt 8 -or [Text.Encoding]::ASCII.GetString($ips, 0, 5) -ne 'PATCH') { throw 'The patch is not an IPS file.' }
+    $target = New-Object byte[] $source.Length
+    [Array]::Copy($source, $target, $source.Length)
+    $at = 5
+    while ($true) {
+        if ($at + 3 -gt $ips.Length) { throw 'The patch is damaged.' }
+        if ($ips[$at] -eq 0x45 -and $ips[$at + 1] -eq 0x4F -and $ips[$at + 2] -eq 0x46) { break }  # EOF
+        if ($at + 5 -gt $ips.Length) { throw 'The patch is damaged.' }
+        $offset = ([int]$ips[$at] -shl 16) -bor ([int]$ips[$at + 1] -shl 8) -bor $ips[$at + 2]
+        $length = ([int]$ips[$at + 3] -shl 8) -bor $ips[$at + 4]
+        $at += 5
+        if ($length -gt 0) {
+            if ($at + $length -gt $ips.Length -or $offset + $length -gt $target.Length) { throw 'The patch is damaged.' }
+            [Array]::Copy($ips, $at, $target, $offset, $length)
+            $at += $length
+        } else {
+            # A run: two bytes of length, then the byte to repeat.
+            if ($at + 3 -gt $ips.Length) { throw 'The patch is damaged.' }
+            $length = ([int]$ips[$at] -shl 8) -bor $ips[$at + 1]
+            if ($offset + $length -gt $target.Length) { throw 'The patch is damaged.' }
+            for ($i = 0; $i -lt $length; $i++) { $target[$offset + $i] = $ips[$at + 2] }
+            $at += 3
+        }
+    }
+    return ,$target
+}
+# The two patches, whichever option each was given with: 'base' or 'dx' -> bytes.
+$busterPatches = @{}
+foreach ($given in @(@{ path = $Buster; id = 'buster' }, @{ path = $BusterDx; id = 'busterdx' })) {
+    if (-not $given.path) { continue }
+    $reason = ''
+    if (-not (Test-Path -LiteralPath $given.path -PathType Leaf)) { $reason = 'That file could not be opened.' }
+    else {
+        $bytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $given.path).ProviderPath)
+        $hash = if ($bytes.Length -le 65536) { Get-Sha256 $bytes } else { '' }
+        if ($hash -eq $busterIdentity['patch_sha256']) { $busterPatches['base'] = $bytes }
+        elseif ($hash -eq $busterIdentity['dx_patch_sha256']) { $busterPatches['dx'] = $bytes }
+        else {
+            $reason = "That file is not a Mega Buster Restoration 2.0.1 patch: $($busterIdentity['patch_name']) for Mega Man V or " +
+                "$($busterIdentity['dx_patch_name']) for Mega Man V DX. Other versions are not supported."
+        }
+    }
+    if ($reason) {
+        if ($Launcher) { Write-Host "wrong-input $($given.id) $reason"; exit 3 }
+        throw $reason
+    }
+}
+$busterRom = Join-Path $work 'rom-buster.gb'
+$buildBuster = $false
+if ($want.buster -and $busterPatches['base']) {
+    [IO.File]::WriteAllBytes($busterRom, (Invoke-IpsPatch $busterPatches['base'] ([IO.File]::ReadAllBytes($romCopy))))
+    if (-not (Test-PatchedRom $busterRom $busterIdentity['rom_size'] $busterIdentity['rom_sha1'])) {
+        throw 'Applying the Mega Buster patch did not give the expected ROM.'
+    }
+    $buildBuster = $true
+} elseif ($want.buster -and (Test-Path -LiteralPath $keptBuster) -and
+          (Test-PatchedRom $keptBuster $busterIdentity['rom_size'] $busterIdentity['rom_sha1'])) {
+    Copy-Item -LiteralPath $keptBuster $busterRom -Force
+    $buildBuster = $true
+} elseif ('buster' -in $onlyGames) {
+    throw "Choose the Mega Buster Restoration patch for Mega Man V ($($busterIdentity['patch_name'])) to build it."
+}
+$dxBusterRom = Join-Path $work 'rom-dxbuster.gbc'
+$buildDxBuster = $false
+if ($want.dxbuster -and $busterPatches['dx']) {
+    if (-not $haveDx) {
+        $reason = "$($busterIdentity['dx_patch_name']) is for Mega Man V DX. Add the Mega Man World 5 DX patch as well."
+        if ($Launcher) { Write-Host "wrong-input busterdx $reason"; exit 3 }
+        throw $reason
+    }
+    [IO.File]::WriteAllBytes($dxBusterRom, (Invoke-IpsPatch $busterPatches['dx'] ([IO.File]::ReadAllBytes($dxRom))))
+    if (-not (Test-PatchedRom $dxBusterRom $busterIdentity['dx_rom_size'] $busterIdentity['dx_rom_sha1'])) {
+        throw 'Applying the Mega Buster patch for Mega Man V DX did not give the expected ROM.'
+    }
+    $buildDxBuster = $true
+} elseif ($want.dxbuster -and (Test-Path -LiteralPath $keptDxBuster) -and
+          (Test-PatchedRom $keptDxBuster $busterIdentity['dx_rom_size'] $busterIdentity['dx_rom_sha1'])) {
+    Copy-Item -LiteralPath $keptDxBuster $dxBusterRom -Force
+    $buildDxBuster = $true
+} elseif ('dxbuster' -in $onlyGames) {
+    throw "Choose the Mega Buster Restoration patch for Mega Man V DX ($($busterIdentity['dx_patch_name'])) to build it."
+}
 # From here what is being built is unfinished until its stamp is written again.
 if ($buildBase -and (Test-Path $stamp)) { Remove-Item $stamp }
 if ($buildDx -and (Test-Path $dxStamp)) { Remove-Item $dxStamp }
-Step 0.02 $(if ($buildDx) { 'ROM and DX patch verified' } else { 'ROM verified' })
+if ($buildBuster -and (Test-Path $busterStamp)) { Remove-Item $busterStamp }
+if ($buildDxBuster -and (Test-Path $dxBusterStamp)) { Remove-Item $dxBusterStamp }
+Step 0.02 $(if ($buildDx -or $buildBuster -or $buildDxBuster) { 'ROM and patches verified' } else { 'ROM verified' })
 
 # 2. Build tools: on PATH, in a build-tool pack, or downloaded on request
 function Test-Tools { -not ('cmake', 'ninja', 'clang' | Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }) }
@@ -378,9 +491,11 @@ function Build-Game([hashtable]$game, [double]$from, [double]$to) {
     Step $from $game.recompile
     if (Test-Path $gen) { Remove-Item -Recurse -Force $gen }
     $genArgs = @($game.rom, '-o', $gen, '--output-prefix', $game.prefix)
-    foreach ($line in Get-Content (Join-Path $root $game.entries)) {
-        $entry = ($line -replace '#.*$', '').Trim()
-        if ($entry) { $genArgs += @('--add-entry-point', $entry) }
+    foreach ($file in $game.entries) {
+        foreach ($line in Get-Content (Join-Path $root $file)) {
+            $entry = ($line -replace '#.*$', '').Trim()
+            if ($entry) { $genArgs += @('--add-entry-point', $entry) }
+        }
     }
     Invoke-Logged (Join-Path $work "$($game.gen)-generate.log") $gbrecomp $genArgs
     $enhancements = (Join-Path $root 'src\mmv_enhancements.c') -replace '\\', '/'
@@ -405,17 +520,35 @@ function Build-Game([hashtable]$game, [double]$from, [double]$to) {
     @{ version = $version; build_id = $id; rom_sha1 = $game.sha1; framework = $pins['gb-recompiled'] } |
         ConvertTo-Json | Set-Content $game.stamp -Encoding ascii
 }
-$done = @()
+# The Mega Buster games save where the game they are made from saves: the patch
+# keeps the password, and with it what the automatic save stores.
+$games = @()
 if ($buildBase) {
-    Build-Game @{ recompile = 'Recompiling the ROM to C'; compile = 'Compiling the game'; rom = $romCopy; gen = 'gen'; prefix = 'mmv'; entries = 'entry_points.txt'; define = ''
-                  exe = 'MegaManV.exe'; kept = $keptRom; stamp = $stamp; sha1 = $identity['sha1'] } 0.60 $(if ($buildDx) { 0.80 } else { 1.0 })
-    $done += Join-Path $out 'MegaManV.exe'
+    $games += @{ recompile = 'Recompiling the ROM to C'; compile = 'Compiling the game'; rom = $romCopy; gen = 'gen'; prefix = 'mmv'
+                 entries = @('entry_points.txt'); define = ''
+                 exe = 'MegaManV.exe'; kept = $keptRom; stamp = $stamp; sha1 = $identity['sha1'] }
 }
 if ($buildDx) {
-    Build-Game @{ recompile = 'Recompiling Mega Man V DX to C'; compile = 'Compiling Mega Man V DX'; rom = $dxRom; gen = 'gen-dx'; prefix = 'mmvdx'; entries = 'entry_points_dx.txt'; define = 'MMV_DX=1'
-                  exe = 'MegaManVDX.exe'; kept = $keptDx; stamp = $dxStamp; sha1 = $dxIdentity['rom_sha1'] } $(if ($buildBase) { 0.80 } else { 0.60 }) 1.0
-    $done += Join-Path $out 'MegaManVDX.exe'
-    Remove-Item $dxRom
+    $games += @{ recompile = 'Recompiling Mega Man V DX to C'; compile = 'Compiling Mega Man V DX'; rom = $dxRom; gen = 'gen-dx'; prefix = 'mmvdx'
+                 entries = @('entry_points_dx.txt'); define = 'MMV_DX=1'
+                 exe = 'MegaManVDX.exe'; kept = $keptDx; stamp = $dxStamp; sha1 = $dxIdentity['rom_sha1'] }
 }
-Remove-Item $romCopy
+if ($buildBuster) {
+    $games += @{ recompile = 'Recompiling Mega Man V with the Mega Buster to C'; compile = 'Compiling Mega Man V with the Mega Buster'
+                 rom = $busterRom; gen = 'gen-buster'; prefix = 'mmvbuster'
+                 entries = @('entry_points.txt', 'entry_points_buster.txt'); define = ''
+                 exe = 'MegaManVBuster.exe'; kept = $keptBuster; stamp = $busterStamp; sha1 = $busterIdentity['rom_sha1'] }
+}
+if ($buildDxBuster) {
+    $games += @{ recompile = 'Recompiling Mega Man V DX with the Mega Buster to C'; compile = 'Compiling Mega Man V DX with the Mega Buster'
+                 rom = $dxBusterRom; gen = 'gen-dxbuster'; prefix = 'mmvdxbuster'
+                 entries = @('entry_points_dx.txt', 'entry_points_dxbuster.txt'); define = 'MMV_DX=1'
+                 exe = 'MegaManVDXBuster.exe'; kept = $keptDxBuster; stamp = $dxBusterStamp; sha1 = $busterIdentity['dx_rom_sha1'] }
+}
+$done = @()
+for ($i = 0; $i -lt $games.Count; $i++) {
+    Build-Game $games[$i] (0.60 + 0.40 * $i / $games.Count) (0.60 + 0.40 * ($i + 1) / $games.Count)
+    $done += Join-Path $out $games[$i].exe
+}
+foreach ($file in $romCopy, $dxRom, $busterRom, $dxBusterRom) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } }
 Step 1.0 "Done: $($done -join ', ')"

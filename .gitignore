@@ -7,6 +7,10 @@
 /deps/
 /gb-recompiled/
 
+# Other people's patches, which each player supplies, stay local too
+*.bps
+*.ips
+
 # Saves and save states written beside a locally built game
 *.autosave
 *.autosave.bak

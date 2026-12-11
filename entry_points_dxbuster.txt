@@ -1,0 +1,4 @@
+# Extra analyzer entry points for Mega Man V DX with Mega Buster Restoration
+# 2.0.1, added to those in entry_points_dx.txt. One per line: <bank>:<hex address>.
+# Found with: MegaManVDXBuster.exe --headless --report-interpreter-hotspots
+0x06:5218
