@@ -1,6 +1,6 @@
 # Mega Man V Recomp v0.6.0 — Rumble
 
-This release adds **controller rumble**. The Game Boy has none, so it follows the sounds the game plays: your controller shakes when Mega Man is hit or destroyed, when he fires a charged shot, and when an enemy or a boss is destroyed. It works in Mega Man V, Mega Man V DX and both with Mega Buster Restoration.
+This release adds **controller rumble**. The Game Boy has none, so it follows what the game does: your controller shakes when Mega Man is hit or destroyed, when he fires a charged shot or hits a boss, and when an enemy or a boss is destroyed. It works in Mega Man V, Mega Man V DX and both with Mega Buster Restoration.
 
 > You need your own Mega Man V (USA) (SGB Enhanced) ROM: 524,288 bytes, CRC32 `72e6d21d`. The download contains no game data, no patch and no code generated from either. The launcher builds the game on your computer from your own copy.
 
@@ -16,18 +16,32 @@ The launcher is not signed, so Windows may show a SmartScreen prompt the first t
 
 ## What is new
 
-- **Rumble.** Strongest first: a destroyed boss, Mega Man destroyed, Mega Man hit, a charged shot, and a light tap for a destroyed enemy. A weaker one does not cut a stronger one short. It changes nothing in the game, and controllers without rumble ignore it.
+- **Rumble.** A weaker rumble does not cut a stronger one short. It changes nothing in the game, and controllers without rumble ignore it.
+
+  | Event | Rumble |
+  |---|---|
+  | Boss destroyed | Strong, 1.2 s |
+  | Mega Man destroyed | Strong, 0.6 s |
+  | Mega Man hit | Medium, 0.15 to 0.25 s: longer and stronger the more life the hit took |
+  | Charged shot | Light, 0.1 s |
+  | Boss hit | A very light tap |
+  | Enemy destroyed | A very light tap, at most one every 0.2 s |
+
 - **One switch, three places.** Rumble is on by default. Turn it off on the launcher's Enhancements page, with **Rumble** in the F10 menu during play, or with the Rumble setting in RecompLauncher; all three change the same setting.
-- **From source.** `MMV_RUMBLE=0` or `1` overrides the setting for one run, `scripts\launcher_play.cmd` takes `--rumble-on` and `--rumble-off`, and `scripts\test.ps1` checks which rumbles each built game asks for on a test route, and on which frames.
+- **From source.** `MMV_RUMBLE=0` or `1` overrides the setting for one run, `scripts\launcher_play.cmd` takes `--rumble-on` and `--rumble-off`, and `scripts\test.ps1` checks which rumbles each built game asks for on two test routes, on which frames and for how long.
 
 ## Updating from 0.5.0
 
 Extract this download over your 0.5.0 folder, or update in RecompLauncher. The games you have are rebuilt once, from the ROMs the last build kept, so you are not asked for the files again. Your saves and settings are kept.
 
+## Fixed
+
+- A game folder that was moved or copied, with its `recompdata` folder, now builds again. Before, the build failed if the old folder was gone, or compiled against the old folder's runtime if it was still there.
+
 ## Known limitations
 
-- Rumble has not been felt on a controller during testing: the tests check which rumbles the game asks for and when, not the motors. How strong and how long each one is was chosen without trying it and may change in a later version.
-- The rumble for a destroyed boss comes from reading the game's code; no boss was reached in testing. The others were all seen on test routes.
+- Rumble has not been felt on a controller during testing: the tests check which rumbles the game asks for, when and for how long, not the motors. How strong and how long each one is was chosen without trying it and may change in a later version.
+- The rumbles for a boss hit and a destroyed boss come from reading the game's code; no boss was reached in testing. The others were all seen on test routes, but never several enemies destroyed at once, so the limit on enemy taps is untested.
 - The F10 menu's Rumble box has not been clicked by hand; the launcher's box and the environment variable have been tested.
 - Mega Buster Restoration is tested on one route in each game; its shots have not been tried against enemies or bosses.
 - Only Mega Buster Restoration 2.0.1 and Mega Man World 5 DX 1.6.2 are supported.

@@ -126,7 +126,7 @@
       "id": "rumble",
       "label": "Rumble",
       "group": "Enhancements",
-      "help": "Shakes your controller when Mega Man is hit or destroyed, when he fires a charged shot, and when an enemy or a boss is destroyed.",
+      "help": "Shakes your controller when Mega Man is hit or destroyed, when he fires a charged shot or hits a boss, and when an enemy or a boss is destroyed.",
       "choices": [
         {"label": "On", "set": {"enhance.rumble": "1"}},
         {"label": "Off", "set": {"enhance.rumble": "0"}}

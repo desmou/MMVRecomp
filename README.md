@@ -188,11 +188,22 @@ Controllers work without setup. The shoulder buttons switch weapons.
 | No slowdown | When the game is still working on a frame as the screen finishes drawing, hardware time is held until it is done, so the frame is not dropped. Loading between scenes is also shorter. | Launcher, or F10 during play |
 | Weapon quick-switch | Previous / next weapon selects the next weapon you own without opening the menu. It works whenever the game would let you open the weapon menu. | Do not press it |
 | Automatic save | Progress is written to `MegaManV.autosave` in the save folder as it changes. To continue, choose **PASS WORD** on the title screen: the grid is already filled in, so press Start. | Launcher, or set `MMV_AUTOSAVE=0` |
-| Rumble | A controller with rumble shakes when Mega Man is hit or destroyed, when he fires a charged shot, and when an enemy or a boss is destroyed. | Launcher, or F10 during play |
+| Rumble | A controller with rumble shakes when Mega Man is hit or destroyed, when he fires a charged shot or hits a boss, and when an enemy or a boss is destroyed. A hit that takes more life shakes harder and longer. | Launcher, or F10 during play |
 
 Automatic save stores exactly what a password stores: bosses beaten, items and P-chips. It does not store your position inside a stage; use save states (F5 / F8) for that. If a new game overwrites a save with more bosses beaten, the old one is kept as `MegaManV.autosave.bak`.
 
-Rumble follows the sounds the game plays: the same sound always shakes the controller the same way. It changes nothing in the game. Controllers without rumble, and the keyboard, ignore it.
+Rumble follows what the game does: the sounds it plays, Mega Man's life and the boss's energy bar. It changes nothing in the game. Controllers without rumble, and the keyboard, ignore it.
+
+| Event | Rumble |
+| --- | --- |
+| Boss destroyed | Strong, 1.2 s |
+| Mega Man destroyed | Strong, 0.6 s |
+| Mega Man hit | Medium, 0.15 to 0.25 s: longer and stronger the more life the hit took |
+| Charged shot | Light, 0.1 s |
+| Boss hit | A very light tap |
+| Enemy destroyed | A very light tap, at most one every 0.2 s |
+
+A weaker rumble does not cut a stronger one short.
 
 With No sprite flicker, No slowdown and Automatic save off, the game behaves exactly as the unmodified recompilation.
 
@@ -210,7 +221,7 @@ The script runs five headless checks. The first four compare frame hashes:
 2. **Sprite limit.** The same route with all but one sprite per line drawn by the new code path. The frames must not change.
 3. **No slowdown.** The same route with slowdown removal on. Each recorded frame was matched to a PyBoy frame from slightly later in the original timeline.
 4. **Save and weapons.** A saved game pre-fills the password screen, the game accepts it, and quick-switch then selects each of five owned weapons in turn.
-5. **Rumble.** A saved game is loaded, Mega Man fires a charged shot, then walks into the first enemies until he has lost every life. The rumbles the game asks for, and their frames, must match a list. No controller is needed: each one is logged. PyBoy requests the same sounds at the same frames.
+5. **Rumble.** A saved game is loaded, Mega Man fires a charged shot, then walks into the first enemies until he has lost every life. The rumbles the game asks for, their frames and their lengths must match a list. No controller is needed: each one is logged. PyBoy requests the same sounds at the same frames, and the hits take the same life there. A second route fires at enemies and destroys one; PyBoy drifts a few frames from it after the first hit, so it is compared only with earlier runs.
 
 When Mega Man V DX is built, the same five checks run on it with routes of its own, because its title screen takes one press fewer. Of the 19 frames in its first check, 12 are pixel-identical to PyBoy running the patched ROM as a Game Boy Color game, compared as 15-bit colors; the other 7 are the same pictures one frame later here than there. Without it, the script says that Mega Man V DX was skipped.
 
@@ -219,7 +230,7 @@ When a game with Mega Buster Restoration is built, four checks run on it:
 1. **Original behaviour** and **Save and weapons** from above, against the frames expected of the game without the hack. They must match exactly: the hack changes nothing on these routes until the Mega Buster Mk II is bought.
 2. **Mega Buster Mk II.** A saved game is loaded, the Mega Buster Mk II is bought in Dr. Light's Laboratory, Select on the pause menu switches to it, it fires plain and charged shots, and quick-switch goes through the special weapons and back to it. The automatic save must then hold the purchase. The 14 frames up to the charged shots are pixel-identical to PyBoy running the patched ROM, 7 of them one frame later here than there; quick-switch does not exist there, so the last 7 frames are only compared with earlier runs.
 
-3. **Rumble**, against the list for the game without the hack: the hack does not change these sounds, and its own plain and charged shots use the same ones as the Mega Arm.
+3. **Rumble**, against the lists for the game without the hack: the hack does not change these sounds, and its own plain and charged shots use the same ones as the Mega Arm.
 
 The same four run for Mega Man V DX with the hack, with the same result against PyBoy.
 
@@ -230,7 +241,7 @@ The same four run for Mega Man V DX with the hack, with the same result against 
 - Only the opening, the password screen and the start of the first stage have been exercised. Later stages may reach code the static scan missed; the runtime then falls back to its interpreter, and `--report-interpreter-hotspots` lists the addresses to add to `entry_points.txt`.
 - No scene with more than ten sprites on a line, and no slowdown during action, has been captured yet, so those two enhancements are verified by construction and on loading screens, not in a busy fight.
 - Quick-switch has not been tried during a boss fight or in the final stages.
-- Rumble has not been felt on a controller: the tests only check which rumbles the game asks for, and when. The rumbles for a destroyed enemy and a destroyed boss come from reading the game's code; a destroyed enemy has been seen in a test run, a destroyed boss has not. How strong and long each one is was chosen without trying it, and may need tuning.
+- Rumble has not been felt on a controller: the tests only check which rumbles the game asks for, when, and for how long. No boss was reached in a test run, so the rumbles for a boss hit and a destroyed boss come only from reading the game's code. Neither was several enemies destroyed at once, so the limit of one tap every 0.2 s is untested. How strong and long each one is was chosen without trying it, and may need tuning.
 - The settings checkboxes and the new key and controller bindings compile and load but have not been exercised by hand.
 - The launcher's build, rebuild, settings and Play steps are tested, including on a folder with no build tools installed. Its file dialog is the standard Windows one and was not driven by the tests.
 - `recomplauncher.json` passes RecompLauncher's schema. The setup and play steps are tested with the arguments and environment RecompLauncher gives them: a wrong file, a zipped ROM, a build that is already current, a rebuild without the ROM after a new version, a setup that was cancelled halfway, and the settings files. None of it has been tested inside RecompLauncher.
@@ -252,7 +263,7 @@ Mega Man World 5 DX 1.6.2 keeps every routine these hooks use at the address it 
 
 Mega Buster Restoration 2.0.1 does not change any of those routines either, in Mega Man V or in Mega Man V DX, so the games with it are compiled from the same file with no change. Quick-switch runs the game's own weapon-change routine, which is how it comes back to the Mega Buster when that is selected. The hack's purchase flag is one of the bytes a password stores, so the automatic save keeps it without knowing about it.
 
-For rumble, the same file reads the game's sound queue at that wait: the game queues every sound it asks for during a frame and plays them right after the wait, so each sound is seen once. The sounds that shake the controller, strongest first, are a destroyed boss, Mega Man destroyed, Mega Man hit, a charged shot and a destroyed enemy. A weaker one does not cut a stronger one short.
+For rumble, the same file reads the game's sound queue at that wait: the game queues every sound it asks for during a frame and plays them right after the wait, so each sound is seen once. A hit's sound comes in the frame the life drops, so the life lost since the last frame is the hit's damage. During a boss fight the boss's energy bar is its life, so the bar falling is a hit on the boss.
 
 Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOWDOWN`, `MMV_AUTOSAVE` and `MMV_RUMBLE` take `0` or `1`; `MMV_DEBUG=1` logs each distinct wait site the game reaches and each rumble.
 

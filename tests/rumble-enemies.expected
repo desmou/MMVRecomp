@@ -1,0 +1,7 @@
+# <frame> <rumble> <ms> for tests/rumble-enemies.input on Mega Man V: firing while walking and jumping,
+# a hit taking three bars, and a destroyed enemy. Compared only with earlier runs: PyBoy requests the
+# same first sounds and takes the same life, but drifts a few frames from the first hit on.
+2162 hit 178
+2395 destroyed 600
+2910 enemy-destroyed 70
+3052 destroyed 600

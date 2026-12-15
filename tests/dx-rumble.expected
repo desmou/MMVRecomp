@@ -1,8 +1,8 @@
-# <frame> <rumble> for tests/dx-rumble.input on Mega Man V DX: a charged shot, a fall, then two hits,
+# <frame> <rumble> <ms> for tests/dx-rumble.input on Mega Man V DX: a charged shot, a fall, then two hits,
 # each followed by Mega Man being destroyed. PyBoy requests the same sounds at the same frames.
-1901 charged-shot
-2563 destroyed
-3170 hit
-3274 destroyed
-3885 hit
-3968 destroyed
+1901 charged-shot 100
+2563 destroyed 600
+3170 hit 192
+3274 destroyed 600
+3885 hit 164
+3968 destroyed 600

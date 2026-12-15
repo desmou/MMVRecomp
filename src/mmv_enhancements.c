@@ -7,7 +7,8 @@
  * Rumble follows the game's own sound requests. The game queues each sound it
  * wants at $D1E4-$D1EB and plays the queue right after its per-frame wait, so
  * at that wait the queue holds every sound of the frame: a hit, a destroyed
- * enemy, a charged shot. The game itself has no rumble.
+ * enemy, a charged shot. A hit is scaled by the life it took, and a boss hit is
+ * seen in the boss's energy bar. The game itself has no rumble.
  *
  * Both work by borrowing the game's own code. At the game's per-frame wait
  * (a HALT with a known return address) the return address is replaced with
@@ -55,6 +56,15 @@
 #define RAM_SOUND_QUEUE_END       0xD1E3u /* low byte of the next free entry */
 #define SOUND_QUEUE_FIRST         0xE4u   /* entries are $D1E4-$D1EB */
 #define SOUND_QUEUE_LAST          0xEBu
+#define RAM_LIFE                  0xDE9Eu /* Mega Man's life: $98 full, 8 per bar */
+#define RAM_BOSS_BAR_STATE        0xDD00u /* 1 filling, 2 during the fight */
+#define RAM_BOSS_BAR              0xDD01u /* the boss's life: $98 full, 8 per bar */
+#define BOSS_BAR_FIGHT            0x02u
+#define SOUND_CHARGED_SHOT        0x0Fu
+#define SOUND_HIT                 0x13u
+#define SOUND_DESTROYED           0x14u
+#define SOUND_BOSS_DESTROYED      0x16u
+#define SOUND_ENEMY_DESTROYED     0x1Fu
 
 /* The bytes the game's password stores (table at 10:41D0). */
 static const uint16_t k_progress_addrs[] = {
@@ -97,26 +107,23 @@ static uint64_t g_password_last_seen = 0;
 static bool g_password_seen = false;
 static uint64_t g_last_write_frame = 0;
 
-/* Rumble for the game's sounds: strength of the low- and high-frequency
- * motors and how long, in frames. A stronger effect still running is not cut
- * short by a weaker one. */
-typedef struct {
-    uint8_t sound;
-    const char* name;
-    uint16_t low, high;
-    uint8_t frames;
-} Rumble;
-static const Rumble k_rumbles[] = {
-    {0x16, "boss-destroyed", 0xFFFF, 0xC000, 72},
-    {0x14, "destroyed", 0xFFFF, 0xA000, 36},
-    {0x13, "hit", 0xA000, 0x6000, 13},
-    {0x0F, "charged-shot", 0x2800, 0x7000, 6},
-    {0x1F, "enemy-destroyed", 0x1800, 0x3800, 4},
-};
+/* Rumble: strength of the low- and high-frequency motors (0-0xFFFF) and how
+ * long, in milliseconds. A stronger rumble still running is not cut short by a
+ * weaker one. */
+#define HIT_MIN_MS                150u    /* a hit taking one bar or less */
+#define HIT_MAX_MS                250u    /* a hit taking HIT_MAX_BARS or more */
+#define HIT_MAX_BARS              8u
+#define HIT_DEFAULT_BARS          2u      /* when the life it took is not seen */
+#define ENEMY_DESTROYED_GAP       12u     /* frames: at most one tap in this time */
 static uint8_t g_queue_seen = SOUND_QUEUE_FIRST; /* next queue entry not yet looked at */
 static uint64_t g_queue_frame = UINT64_MAX;
-static uint64_t g_rumble_until = 0;
+static uint8_t g_life = 0;            /* at the last frame's wait */
+static unsigned g_life_lost = 0;      /* this frame */
+static int g_boss_bar = -1;           /* at the last frame's wait, -1 outside a fight */
+static uint64_t g_rumble_until = 0;   /* frame */
 static uint32_t g_rumble_strength = 0;
+static uint64_t g_enemy_tap_frame = 0;
+static bool g_enemy_tapped = false;
 
 #define MAX_TEST_ACTIONS 16
 static struct { uint64_t frame; int dir; } g_test_actions[MAX_TEST_ACTIONS];
@@ -296,38 +303,74 @@ static void on_password_wait(GBContext* ctx) {
 
 /* ---- Rumble ---------------------------------------------------------------- */
 
-static void on_sound(GBContext* ctx, uint8_t sound) {
+static void rumble(GBContext* ctx, const char* name, uint16_t low, uint16_t high, uint32_t ms) {
     if (!gbrt_rumble_enabled) return;
-    for (unsigned i = 0; i < sizeof(k_rumbles) / sizeof(k_rumbles[0]); i++) {
-        const Rumble* r = &k_rumbles[i];
-        if (r->sound != sound) continue;
-        const uint64_t now = ctx->completed_frames;
-        const uint32_t strength = (uint32_t)r->low + r->high;
-        if (now < g_rumble_until && strength < g_rumble_strength) return;
-        g_rumble_until = now + r->frames;
-        g_rumble_strength = strength;
-        if (g_debug) fprintf(stderr, "[MMV] rumble %s frame=%llu\n", r->name, (unsigned long long)now);
-        gbrt_rumble(r->low, r->high, (uint32_t)r->frames * 1000u / 60u);
-        return;
+    const uint64_t now = ctx->completed_frames;
+    const uint32_t strength = (uint32_t)low + high;
+    if (now < g_rumble_until && strength < g_rumble_strength) return;
+    g_rumble_until = now + (ms * 60u + 999u) / 1000u;
+    g_rumble_strength = strength;
+    if (g_debug) fprintf(stderr, "[MMV] rumble %s frame=%llu ms=%u\n", name, (unsigned long long)now, (unsigned)ms);
+    gbrt_rumble(low, high, ms);
+}
+
+/* A hit: medium, longer and stronger the more life it took. */
+static void rumble_hit(GBContext* ctx) {
+    unsigned bars = g_life_lost ? (g_life_lost + 7u) / 8u : HIT_DEFAULT_BARS;
+    if (bars > HIT_MAX_BARS) bars = HIT_MAX_BARS;
+    const unsigned step = bars - 1u, steps = HIT_MAX_BARS - 1u;
+    rumble(ctx, "hit", (uint16_t)(0x9000u + step * 0x3000u / steps), (uint16_t)(0x5000u + step * 0x3000u / steps),
+           HIT_MIN_MS + step * (HIT_MAX_MS - HIT_MIN_MS) / steps);
+}
+
+static void on_sound(GBContext* ctx, uint8_t sound) {
+    switch (sound) {
+        case SOUND_BOSS_DESTROYED: rumble(ctx, "boss-destroyed", 0xFFFF, 0xC000, 1200); break;
+        case SOUND_DESTROYED: rumble(ctx, "destroyed", 0xFFFF, 0xA000, 600); break;
+        case SOUND_HIT: rumble_hit(ctx); break;
+        case SOUND_CHARGED_SHOT: rumble(ctx, "charged-shot", 0x2800, 0x7000, 100); break;
+        case SOUND_ENEMY_DESTROYED:
+            /* Several at once, or one after another, make one tap. */
+            if (g_enemy_tapped && ctx->completed_frames - g_enemy_tap_frame < ENEMY_DESTROYED_GAP) break;
+            g_enemy_tapped = true;
+            g_enemy_tap_frame = ctx->completed_frames;
+            rumble(ctx, "enemy-destroyed", 0x1800, 0x3800, 70);
+            break;
+        default: break;
     }
 }
 
-/* At the gameplay wait: the sounds queued since the last look. The queue is
- * played and emptied after every wait, and one wait can HALT more than once. */
-static void check_sound_queue(GBContext* ctx) {
+/* At the gameplay wait. The queue is played and emptied after every wait, and
+ * one wait can HALT more than once: the first HALT of a frame reads the life
+ * and the boss bar, every HALT the sounds queued since the last. */
+static void check_rumble(GBContext* ctx) {
     const uint8_t end = gb_read8(ctx, RAM_SOUND_QUEUE_END);
     if (end < SOUND_QUEUE_FIRST || end > SOUND_QUEUE_LAST + 1) return;
-    if (ctx->completed_frames != g_queue_frame) {
+    const bool new_frame = ctx->completed_frames != g_queue_frame;
+    if (new_frame) {
         g_queue_frame = ctx->completed_frames;
         g_queue_seen = SOUND_QUEUE_FIRST;
+        const uint8_t life = gb_read8(ctx, RAM_LIFE);
+        g_life_lost = life < g_life ? (unsigned)(g_life - life) : 0u;
+        g_life = life;
     }
     for (; g_queue_seen < end; g_queue_seen++) on_sound(ctx, gb_read8(ctx, (uint16_t)(0xD100u | g_queue_seen)));
+    if (!new_frame) return;
+    /* A boss hit: its bar is its life, so it falls. It drops to 0 only when
+     * the boss is destroyed, which has its own sound, or the fight ends. */
+    if (gb_read8(ctx, RAM_BOSS_BAR_STATE) != BOSS_BAR_FIGHT) {
+        g_boss_bar = -1;
+        return;
+    }
+    const uint8_t bar = gb_read8(ctx, RAM_BOSS_BAR);
+    if (g_boss_bar >= 0 && bar < g_boss_bar && bar > 0) rumble(ctx, "boss-hit", 0x2000, 0x4800, 70);
+    g_boss_bar = bar;
 }
 
 /* ---- Runtime hooks --------------------------------------------------------- */
 
 static void on_halt(GBContext* ctx, uint16_t next_pc) {
-    if (next_pc == PC_AFTER_HALT_GAME_WAIT) check_sound_queue(ctx);
+    if (next_pc == PC_AFTER_HALT_GAME_WAIT) check_rumble(ctx);
     if (g_debug) {
         static uint16_t seen_pc[64], seen_ret[64];
         static uint8_t seen_bank[64];
