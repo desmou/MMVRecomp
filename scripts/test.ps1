@@ -62,6 +62,42 @@ function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hasht
     else { Write-Host "PASS $name ($($frames.Count) frames)" }
 }
 
+# Rumble: replays a route and compares the rumbles the game asked for, with their
+# frames, against the expected list. No controller is needed: they are logged.
+function Invoke-Rumble([string]$name, [string]$route, [string]$expectedFile, [string]$game, [string]$saveName, [switch]$fixed) {
+    $dir = Join-Path $root "work\test-$name"
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    Copy-Item (Join-Path $tests 'route2.autosave') (Join-Path $dir $saveName)
+    $expected = @(Get-Content (Join-Path $tests $expectedFile) | Where-Object { $_ -match '^\d' })
+    $last = 4300
+    $input = (Get-Content (Join-Path $tests $route) -Raw).Trim()
+    $log = Join-Path $dir 'run.log'
+    $environment = @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'; MMV_RUMBLE = '1'; MMV_DEBUG = '1' }
+    $saved = @{}
+    foreach ($key in $environment.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $environment[$key]) }
+    try {
+        $p = Start-Process -FilePath $game -WorkingDirectory $dir -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+            -ArgumentList "--headless --no-audio --limit-frames $last --input $input --save-dir `"$dir`""
+    } finally {
+        foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+    }
+    Get-Content "$log.err" | Add-Content $log
+    if ($p.ExitCode -ne 0) { throw "$name`: game exited with code $($p.ExitCode). See $log" }
+    $actual = @(Get-Content $log | ForEach-Object { if ($_ -match '^\[MMV\] rumble (\S+) frame=(\d+)') { "$($Matches[2]) $($Matches[1])" } })
+    if ($Record -and -not $fixed) {
+        $header = Get-Content (Join-Path $tests $expectedFile) | Where-Object { $_ -match '^#' }
+        @($header) + $actual | Set-Content (Join-Path $tests $expectedFile) -Encoding ascii
+        Write-Host "RECORDED $name ($($actual.Count) rumbles)"
+        return
+    }
+    if (($actual -join '|') -eq ($expected -join '|')) { Write-Host "PASS $name ($($actual.Count) rumbles)"; return }
+    $script:failed++
+    Write-Host "  $name expected: $($expected -join ', ')"
+    Write-Host "  $name got:      $($actual -join ', ')"
+    Write-Host "FAIL $name"
+}
+
 # Every case sets all three switches, so a player's saved settings cannot change the result.
 $plain = @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '0' }
 # 1. Unmodified behaviour: hashes come from a build pixel-checked against PyBoy.
@@ -75,6 +111,9 @@ Invoke-Route 'no-slowdown' 'route1.input' 'route1-noslowdown.frames' @{ MMV_NO_S
 #    selected in turn with quick-switch.
 Invoke-Route 'save-and-weapons' 'route2.input' 'route2.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '1'
     MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() } 'route2.autosave'
+# 5. Rumble: a charged shot, then three hits, each followed by Mega Man being
+#    destroyed. The frames are those at which PyBoy requests the same sounds.
+Invoke-Rumble 'rumble' 'rumble.input' 'rumble.expected' $exe 'MegaManV.autosave'
 
 # Mega Man V DX, when it has been built (scripts\build.ps1 -Dx <patch>): the same
 # four checks on its own routes. Its saved progress is in MegaManVDX.autosave.
@@ -84,6 +123,7 @@ if (Test-Path $dxExe) {
     Invoke-Route 'dx-no-slowdown' 'dx-route1.input' 'dx-route1-noslowdown.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '0'; MMV_NO_SPRITE_FLICKER = '1' } $null $dxExe
     Invoke-Route 'dx-save-and-weapons' 'dx-route2.input' 'dx-route2.frames' @{ MMV_NO_SLOWDOWN = '1'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '1'
         MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-route2.actions') -Raw).Trim() } 'route2.autosave' $dxExe 'MegaManVDX.autosave'
+    Invoke-Rumble 'dx-rumble' 'dx-rumble.input' 'dx-rumble.expected' $dxExe 'MegaManVDX.autosave'
 } else {
     Write-Host 'SKIP Mega Man V DX: not built. Build it with scripts\build.ps1 -Dx <patch>.'
 }
@@ -102,6 +142,7 @@ if (Test-Path $busterExe) {
         MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'route2.actions') -Raw).Trim() }) 'route2.autosave' $busterExe -fixed
     Invoke-Route 'buster-mk2' 'buster-route.input' 'buster-route.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'
         MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'buster-route.actions') -Raw).Trim() } 'route2.autosave' $busterExe -savedAfter $bought
+    Invoke-Rumble 'buster-rumble' 'rumble.input' 'rumble.expected' $busterExe 'MegaManV.autosave' -fixed
 } else {
     Write-Host 'SKIP Mega Buster Restoration: not built. Build it with scripts\build.ps1 -Buster <patch>.'
 }
@@ -111,6 +152,7 @@ if (Test-Path $dxBusterExe) {
         MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-route2.actions') -Raw).Trim() }) 'route2.autosave' $dxBusterExe 'MegaManVDX.autosave' -fixed
     Invoke-Route 'dx-buster-mk2' 'dx-buster-route.input' 'dx-buster-route.frames' @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'
         MMV_TEST_ACTIONS = (Get-Content (Join-Path $tests 'dx-buster-route.actions') -Raw).Trim() } 'route2.autosave' $dxBusterExe 'MegaManVDX.autosave' -savedAfter $bought
+    Invoke-Rumble 'dx-buster-rumble' 'dx-rumble.input' 'dx-rumble.expected' $dxBusterExe 'MegaManVDX.autosave' -fixed
 } else {
     Write-Host 'SKIP Mega Buster Restoration for Mega Man V DX: not built. Build it with scripts\build.ps1 -BusterDx <patch>.'
 }

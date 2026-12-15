@@ -1,0 +1,9 @@
+# <frame> <rumble> for tests/rumble.input on Mega Man V: a charged shot, then three hits, each followed by
+# Mega Man being destroyed. PyBoy requests the same sounds at the same frames.
+2101 charged-shot
+2653 hit
+2753 destroyed
+3374 hit
+3474 destroyed
+4098 hit
+4222 destroyed

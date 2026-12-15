@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 desmou
 /*
- * Mega Man V (USA) game-specific enhancements: weapon quick-switch and
- * automatic save.
+ * Mega Man V (USA) game-specific enhancements: weapon quick-switch, automatic
+ * save and controller rumble.
+ *
+ * Rumble follows the game's own sound requests. The game queues each sound it
+ * wants at $D1E4-$D1EB and plays the queue right after its per-frame wait, so
+ * at that wait the queue holds every sound of the frame: a hit, a destroyed
+ * enemy, a charged shot. The game itself has no rumble.
  *
  * Both work by borrowing the game's own code. At the game's per-frame wait
  * (a HALT with a known return address) the return address is replaced with
@@ -47,6 +52,9 @@
 #define PASSWORD_GRID_SIZE        0x18u
 #define PASSWORD_CELL_EMPTY       0x03u
 #define WEAPON_SLOT_COUNT         13
+#define RAM_SOUND_QUEUE_END       0xD1E3u /* low byte of the next free entry */
+#define SOUND_QUEUE_FIRST         0xE4u   /* entries are $D1E4-$D1EB */
+#define SOUND_QUEUE_LAST          0xEBu
 
 /* The bytes the game's password stores (table at 10:41D0). */
 static const uint16_t k_progress_addrs[] = {
@@ -88,6 +96,27 @@ static uint8_t g_scratch_backup[PASSWORD_SCRATCH_SIZE];
 static uint64_t g_password_last_seen = 0;
 static bool g_password_seen = false;
 static uint64_t g_last_write_frame = 0;
+
+/* Rumble for the game's sounds: strength of the low- and high-frequency
+ * motors and how long, in frames. A stronger effect still running is not cut
+ * short by a weaker one. */
+typedef struct {
+    uint8_t sound;
+    const char* name;
+    uint16_t low, high;
+    uint8_t frames;
+} Rumble;
+static const Rumble k_rumbles[] = {
+    {0x16, "boss-destroyed", 0xFFFF, 0xC000, 72},
+    {0x14, "destroyed", 0xFFFF, 0xA000, 36},
+    {0x13, "hit", 0xA000, 0x6000, 13},
+    {0x0F, "charged-shot", 0x2800, 0x7000, 6},
+    {0x1F, "enemy-destroyed", 0x1800, 0x3800, 4},
+};
+static uint8_t g_queue_seen = SOUND_QUEUE_FIRST; /* next queue entry not yet looked at */
+static uint64_t g_queue_frame = UINT64_MAX;
+static uint64_t g_rumble_until = 0;
+static uint32_t g_rumble_strength = 0;
 
 #define MAX_TEST_ACTIONS 16
 static struct { uint64_t frame; int dir; } g_test_actions[MAX_TEST_ACTIONS];
@@ -265,9 +294,40 @@ static void on_password_wait(GBContext* ctx) {
     g_trap_state = TRAP_PASSWORD_BEGIN;
 }
 
+/* ---- Rumble ---------------------------------------------------------------- */
+
+static void on_sound(GBContext* ctx, uint8_t sound) {
+    if (!gbrt_rumble_enabled) return;
+    for (unsigned i = 0; i < sizeof(k_rumbles) / sizeof(k_rumbles[0]); i++) {
+        const Rumble* r = &k_rumbles[i];
+        if (r->sound != sound) continue;
+        const uint64_t now = ctx->completed_frames;
+        const uint32_t strength = (uint32_t)r->low + r->high;
+        if (now < g_rumble_until && strength < g_rumble_strength) return;
+        g_rumble_until = now + r->frames;
+        g_rumble_strength = strength;
+        if (g_debug) fprintf(stderr, "[MMV] rumble %s frame=%llu\n", r->name, (unsigned long long)now);
+        gbrt_rumble(r->low, r->high, (uint32_t)r->frames * 1000u / 60u);
+        return;
+    }
+}
+
+/* At the gameplay wait: the sounds queued since the last look. The queue is
+ * played and emptied after every wait, and one wait can HALT more than once. */
+static void check_sound_queue(GBContext* ctx) {
+    const uint8_t end = gb_read8(ctx, RAM_SOUND_QUEUE_END);
+    if (end < SOUND_QUEUE_FIRST || end > SOUND_QUEUE_LAST + 1) return;
+    if (ctx->completed_frames != g_queue_frame) {
+        g_queue_frame = ctx->completed_frames;
+        g_queue_seen = SOUND_QUEUE_FIRST;
+    }
+    for (; g_queue_seen < end; g_queue_seen++) on_sound(ctx, gb_read8(ctx, (uint16_t)(0xD100u | g_queue_seen)));
+}
+
 /* ---- Runtime hooks --------------------------------------------------------- */
 
 static void on_halt(GBContext* ctx, uint16_t next_pc) {
+    if (next_pc == PC_AFTER_HALT_GAME_WAIT) check_sound_queue(ctx);
     if (g_debug) {
         static uint16_t seen_pc[64], seen_ret[64];
         static uint8_t seen_bank[64];
@@ -356,6 +416,7 @@ static void initialise(void) {
     if (getenv("MMV_NO_SLOWDOWN")) {
         gbrt_lagfix_max_cycles = env_flag("MMV_NO_SLOWDOWN", true) ? GBRT_LAGFIX_DEFAULT_CYCLES : 0;
     }
+    if (getenv("MMV_RUMBLE")) gbrt_rumble_enabled = env_flag("MMV_RUMBLE", true);
     g_autosave_enabled = env_flag("MMV_AUTOSAVE", true);
     g_debug = env_flag("MMV_DEBUG", false);
     if (getenv("MMV_TEST_SPRITE_SELECT_LIMIT")) {

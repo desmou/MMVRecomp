@@ -42,7 +42,7 @@ const DWORD ROM_SIZE = 524288;
 namespace view = launcher_view;
 using view::Page;
 using view::Stage;
-enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_DX, ID_BUSTER, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE, ID_PATCHES };
+enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_DX, ID_BUSTER, ID_RUMBLE, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE, ID_PATCHES };
 const wchar_t guide_url[] = L"https://github.com/desmou/MMVRecomp#set-it-up";
 const wchar_t hacks_url[] = L"https://github.com/desmou/MMVRecomp#hacks";
 
@@ -77,7 +77,7 @@ std::wstring version, build_id, expected_sha1;
 bool under_recomplauncher = false;
 int adding = -1;  // the game the build in progress was asked to add, or -1
 int window_exit_code = 0;
-HWND window, status, primary, secondary, flicker, slowdown, autosave, dx_box, buster_box, rom_button, rebuild_button, log_button, saves_button;
+HWND window, status, primary, secondary, flicker, slowdown, autosave, rumble, dx_box, buster_box, rom_button, rebuild_button, log_button, saves_button;
 Stage stage = Stage::NeedRom;
 HANDLE build_job = nullptr;
 
@@ -627,15 +627,17 @@ void create_controls() {
     view::button(Page::All, L"Build & saves", view::Build, 28, 454, 265, 34);
     status = view::label(Page::All, L"", view::Status, 48, 520, 922, 43);
 
-    flicker = view::checkbox(Page::Enhancements, L"No sprite flicker", ID_FLICKER, 376, 126, 560);
-    slowdown = view::checkbox(Page::Enhancements, L"No slowdown", ID_SLOWDOWN, 376, 212, 560);
-    autosave = view::checkbox(Page::Enhancements, L"Automatic save", ID_AUTOSAVE, 376, 298, 560);
+    flicker = view::checkbox(Page::Enhancements, L"No sprite flicker", ID_FLICKER, 376, 112, 560);
+    slowdown = view::checkbox(Page::Enhancements, L"No slowdown", ID_SLOWDOWN, 376, 184, 560);
+    autosave = view::checkbox(Page::Enhancements, L"Automatic save", ID_AUTOSAVE, 376, 256, 560);
+    rumble = view::checkbox(Page::Enhancements, L"Rumble", ID_RUMBLE, 376, 328, 560);
     dx_box = view::checkbox(Page::Hacks, L"Mega Man V DX (color)", ID_DX, 376, 108, 560);
     buster_box = view::checkbox(Page::Hacks, L"Mega Buster Restoration", ID_BUSTER, 376, 188, 560);
     view::button(Page::Hacks, L"Where to get the patches", ID_PATCHES, 375, 412, 270, 38);
     SendMessageW(flicker, BM_SETCHECK, setting(game_prefs, "enhance.no_sprite_flicker", true), 0);
     SendMessageW(slowdown, BM_SETCHECK, setting(game_prefs, "enhance.no_slowdown", true), 0);
     SendMessageW(autosave, BM_SETCHECK, setting(launcher_prefs, "autosave", true), 0);
+    SendMessageW(rumble, BM_SETCHECK, setting(game_prefs, "enhance.rumble", true), 0);
 
     rom_button = view::button(Page::Build, L"Choose a different ROM\x2026", ID_ROM, 375, 126, 270, 38);
     rebuild_button = view::button(Page::Build, L"Rebuild", ID_REBUILD, 653, 126, 285, 38);
@@ -731,6 +733,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         case ID_FLICKER: store_setting(game_prefs, "enhance.no_sprite_flicker", checked(flicker)); return 0;
         case ID_SLOWDOWN: store_setting(game_prefs, "enhance.no_slowdown", checked(slowdown)); return 0;
         case ID_AUTOSAVE: store_setting(launcher_prefs, "autosave", checked(autosave)); return 0;
+        case ID_RUMBLE: store_setting(game_prefs, "enhance.rumble", checked(rumble)); return 0;
         case ID_DX:
         case ID_BUSTER: {
             if (stage == Stage::Building) return 0;

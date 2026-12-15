@@ -382,10 +382,11 @@ void draw_surface(HDC dc) {
         print(dc, 374, 49, 554, 45, heading_font, name_of(page), white);
     }
     if (page == Page::Enhancements) {
-        paragraph(dc, 399, 158, 540, 40, L"Draws every sprite on a scanline. The Game Boy shows only the first ten, which makes sprites flicker.", secondary);
-        paragraph(dc, 399, 244, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
-        paragraph(dc, 399, 330, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
-        paragraph(dc, 376, 430, 560, 40, L"No sprite flicker and No slowdown can also be changed during play: press F10.", secondary);
+        paragraph(dc, 399, 142, 540, 40, L"Draws every sprite on a scanline. The Game Boy shows only the first ten, which makes sprites flicker.", secondary);
+        paragraph(dc, 399, 214, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
+        paragraph(dc, 399, 286, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
+        paragraph(dc, 399, 358, 540, 40, L"Shakes your controller when Mega Man is hit or destroyed, when he fires a charged shot, and when an enemy or a boss is destroyed.", secondary);
+        paragraph(dc, 376, 426, 560, 40, L"No sprite flicker, No slowdown and Rumble can also be changed during play: press F10.", secondary);
     } else if (page == Page::Hacks) {
         // Credits: each hack is named with its authors, as they name themselves.
         paragraph(dc, 399, 138, 540, 40, L"Mega Man World 5 DX, the Game Boy Color colorization by Kensu William and Marc Max. Tick it and choose their patch file, mmw5dx_v1_6_2.bps.", secondary);

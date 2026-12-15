@@ -2,7 +2,7 @@
 rem Starts a game built by scripts\build.ps1, with its saves in build\saves.
 rem For a source checkout; a release download has MegaManVRecomp.exe for this.
 rem Options: --dx (plays Mega Man V DX)  --buster (plays with Mega Buster Restoration)
-rem          --flicker-fix-on|off  --slowdown-fix-on|off  --autosave-on|off
+rem          --flicker-fix-on|off  --slowdown-fix-on|off  --autosave-on|off  --rumble-on|off
 rem Anything else is passed to the game.
 setlocal EnableExtensions
 set "ROOT=%~dp0.."
@@ -20,6 +20,8 @@ if /i "%~1"=="--slowdown-fix-on" set "MMV_NO_SLOWDOWN=1" & set "KNOWN=1"
 if /i "%~1"=="--slowdown-fix-off" set "MMV_NO_SLOWDOWN=0" & set "KNOWN=1"
 if /i "%~1"=="--autosave-on" set "MMV_AUTOSAVE=1" & set "KNOWN=1"
 if /i "%~1"=="--autosave-off" set "MMV_AUTOSAVE=0" & set "KNOWN=1"
+if /i "%~1"=="--rumble-on" set "MMV_RUMBLE=1" & set "KNOWN=1"
+if /i "%~1"=="--rumble-off" set "MMV_RUMBLE=0" & set "KNOWN=1"
 if not defined KNOWN set EXTRA=%EXTRA% %1
 shift
 goto next

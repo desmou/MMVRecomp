@@ -1,8 +1,8 @@
 diff --git a/runtime/include/gbrt.h b/runtime/include/gbrt.h
-index 4c588b9..46790d0 100644
+index 4c588b9..9d2d353 100644
 --- a/runtime/include/gbrt.h
 +++ b/runtime/include/gbrt.h
-@@ -56,6 +56,33 @@ typedef struct {
+@@ -56,6 +56,41 @@ typedef struct {
   * ========================================================================== */
  
  extern bool gbrt_trace_enabled;
@@ -31,13 +31,21 @@ index 4c588b9..46790d0 100644
 +extern void (*gbrt_frame_hook)(struct GBContext* ctx);
 +/** Called when a bindable game action (0 or 1) is pressed. */
 +extern void (*gbrt_game_action_hook)(struct GBContext* ctx, int action);
++/** Controller rumble, which game-specific code asks for: the strength of the
++ *  low- and high-frequency motors (0-0xFFFF) for ms milliseconds, replacing
++ *  any rumble in progress. Does nothing while gbrt_rumble_enabled is off or
++ *  without a controller that rumbles. */
++extern bool gbrt_rumble_enabled;
++void gbrt_rumble(uint16_t low, uint16_t high, uint32_t ms);
++/** Set by the platform layer to the function that drives the controller. */
++extern void (*gbrt_rumble_output)(uint16_t low, uint16_t high, uint32_t ms);
 +/** Resolve a file name inside the save directory (platform layer). */
 +void gb_platform_get_save_path(char* buffer, size_t size, const char* filename);
  extern bool gbrt_log_lcd_transitions;
  extern bool gbrt_dispatch_fallback_tracking_enabled;
  extern bool gbrt_rgb_framebuffer_enabled;
 diff --git a/runtime/src/gbrt.c b/runtime/src/gbrt.c
-index cb01b84..53e46b3 100644
+index cb01b84..281b7cc 100644
 --- a/runtime/src/gbrt.c
 +++ b/runtime/src/gbrt.c
 @@ -4625,6 +4625,16 @@ void gbrt_execute_dispatch_fallback(GBContext* ctx,
@@ -57,7 +65,7 @@ index cb01b84..53e46b3 100644
      const uint64_t instructions_before = ctx->total_interpreter_instructions;
      const uint32_t cycles_before = ctx->cycles;
      gbrt_note_dispatch_fallback(ctx, bank, addr);
-@@ -5152,8 +5162,56 @@ static uint32_t gb_halt_fast_forward_cycles(GBContext* ctx, uint32_t run_start,
+@@ -5152,8 +5162,62 @@ static uint32_t gb_halt_fast_forward_cycles(GBContext* ctx, uint32_t run_start,
      return cycles;
  }
  
@@ -69,6 +77,12 @@ index cb01b84..53e46b3 100644
 +void (*gbrt_host_trap_hook)(GBContext* ctx) = NULL;
 +void (*gbrt_frame_hook)(GBContext* ctx) = NULL;
 +void (*gbrt_game_action_hook)(GBContext* ctx, int action) = NULL;
++bool gbrt_rumble_enabled = true;
++void (*gbrt_rumble_output)(uint16_t low, uint16_t high, uint32_t ms) = NULL;
++
++void gbrt_rumble(uint16_t low, uint16_t high, uint32_t ms) {
++    if (gbrt_rumble_enabled && gbrt_rumble_output) gbrt_rumble_output(low, high, ms);
++}
 +
 +/* Returns true while hardware time is being held for a late game frame. */
 +static bool gbrt_lagfix_step(GBContext* ctx, uint32_t cycles) {
@@ -114,7 +128,7 @@ index cb01b84..53e46b3 100644
  #ifdef GBRT_ENABLE_PERFORMANCE_COUNTERS
      gbrt_profile_note_tick(ctx, cycles);
  #endif
-@@ -5513,6 +5571,7 @@ void gb_reset_frame(GBContext* ctx) {
+@@ -5513,6 +5577,7 @@ void gb_reset_frame(GBContext* ctx) {
      }
      ctx->frame_done = 0;
      ctx->frame_cycles = 0;
@@ -122,7 +136,7 @@ index cb01b84..53e46b3 100644
      ctx->frame_dispatch_fallbacks = 0;
      ctx->frame_first_fallback_bank = 0;
      ctx->frame_first_fallback_addr = 0;
-@@ -5535,6 +5594,7 @@ void gb_halt(GBContext* ctx) { ctx->halted = 1; }
+@@ -5535,6 +5600,7 @@ void gb_halt(GBContext* ctx) { ctx->halted = 1; }
  
  void gbrt_execute_halt(GBContext* ctx, uint16_t next_pc, uint32_t cycles) {
      ctx->pc = next_pc;
@@ -131,7 +145,7 @@ index cb01b84..53e46b3 100644
          (gb_read8(ctx, 0xFFFF) & gb_read8(ctx, 0xFF0F) & 0x1F)) {
          ctx->halted = 0;
 diff --git a/runtime/src/platform_sdl.cpp b/runtime/src/platform_sdl.cpp
-index 9e4eeb7..40b362c 100644
+index 9e4eeb7..4f4d264 100644
 --- a/runtime/src/platform_sdl.cpp
 +++ b/runtime/src/platform_sdl.cpp
 @@ -114,7 +114,9 @@ typedef enum GBInputAction {
@@ -154,7 +168,32 @@ index 9e4eeb7..40b362c 100644
  };
  
  static bool has_interpreter_activity(const GBContext* ctx) {
-@@ -781,9 +785,34 @@ static std::string extract_path_leaf(const char* path) {
+@@ -688,9 +692,10 @@ static void refresh_controller_profile(void) {
+     const char* name = SDL_GameControllerName(g_controller);
+     g_controller_name = (name && name[0]) ? name : "Controller";
+     fprintf(stderr,
+-            "[SDL] Controller: %s [%s]\n",
++            "[SDL] Controller: %s [%s]%s\n",
+             g_controller_name.c_str(),
+-            controller_type_name(g_controller_type));
++            controller_type_name(g_controller_type),
++            SDL_GameControllerHasRumble(g_controller) ? " with rumble" : " without rumble");
+ }
+ 
+ static bool open_controller_index(int joystick_index) {
+@@ -714,6 +719,11 @@ static bool open_controller_index(int joystick_index) {
+     return true;
+ }
+ 
++// The controller's motors, for gbrt_rumble. Controllers without them ignore it.
++static void rumble_controller(uint16_t low, uint16_t high, uint32_t ms) {
++    if (g_controller) SDL_GameControllerRumble(g_controller, low, high, ms);
++}
++
+ static bool open_first_available_controller(void) {
+     if (g_controller) {
+         return true;
+@@ -781,9 +791,34 @@ static std::string extract_path_leaf(const char* path) {
      }
  }
  
@@ -190,7 +229,7 @@ index 9e4eeb7..40b362c 100644
      if (!pref_path) {
          return std::string();
      }
-@@ -839,6 +868,8 @@ static const char* input_action_config_name(GBInputAction action) {
+@@ -839,6 +874,8 @@ static const char* input_action_config_name(GBInputAction action) {
          case GB_INPUT_ACTION_TOGGLE_MUTE: return "toggle_mute";
          case GB_INPUT_ACTION_TOGGLE_MENU: return "toggle_menu";
          case GB_INPUT_ACTION_TOGGLE_PORT_UI: return "toggle_port_ui";
@@ -199,7 +238,7 @@ index 9e4eeb7..40b362c 100644
          case GB_INPUT_ACTION_COUNT:
          default:
              return "unknown";
-@@ -943,6 +974,8 @@ static void set_default_input_bindings(void) {
+@@ -943,6 +980,8 @@ static void set_default_input_bindings(void) {
      g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_MUTE][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_M);
      g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_MENU][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_F10);
      g_keyboard_bindings[GB_INPUT_ACTION_TOGGLE_PORT_UI][0] = make_binding(GB_INPUT_BINDING_KEY, SDL_SCANCODE_F2);
@@ -208,7 +247,7 @@ index 9e4eeb7..40b362c 100644
  
      g_controller_bindings[GB_INPUT_ACTION_UP][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_DPAD_UP);
      g_controller_bindings[GB_INPUT_ACTION_UP][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_NEGATIVE, SDL_CONTROLLER_AXIS_LEFTY);
-@@ -953,9 +986,9 @@ static void set_default_input_bindings(void) {
+@@ -953,9 +992,9 @@ static void set_default_input_bindings(void) {
      g_controller_bindings[GB_INPUT_ACTION_RIGHT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
      g_controller_bindings[GB_INPUT_ACTION_RIGHT][1] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_LEFTX);
      g_controller_bindings[GB_INPUT_ACTION_A][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_B);
@@ -220,7 +259,7 @@ index 9e4eeb7..40b362c 100644
      g_controller_bindings[GB_INPUT_ACTION_SELECT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_BACK);
      g_controller_bindings[GB_INPUT_ACTION_START][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_START);
      g_controller_bindings[GB_INPUT_ACTION_FAST_FORWARD][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-@@ -1044,6 +1077,16 @@ static void load_runtime_preferences(void) {
+@@ -1044,6 +1083,20 @@ static void load_runtime_preferences(void) {
                      continue;
                  }
  
@@ -233,20 +272,25 @@ index 9e4eeb7..40b362c 100644
 +                        strtol(value, NULL, 10) != 0 ? GBRT_LAGFIX_DEFAULT_CYCLES : 0;
 +                    continue;
 +                }
++                if (strcmp(key, "enhance.rumble") == 0) {
++                    gbrt_rumble_enabled = strtol(value, NULL, 10) != 0;
++                    continue;
++                }
 +
                  bool is_keyboard = strncmp(key, "keyboard.", 9) == 0;
                  bool is_controller = strncmp(key, "controller.", 11) == 0;
                  if (!is_keyboard && !is_controller) {
-@@ -1183,6 +1226,8 @@ static void save_runtime_preferences(void) {
+@@ -1183,6 +1236,9 @@ static void save_runtime_preferences(void) {
              g_audio_volume_percent.load(std::memory_order_relaxed));
      fprintf(file, "audio.device_name=%s\n", g_audio_target_device_name.c_str());
      fprintf(file, "savestate.slot=%d\n", g_savestate_slot);
 +    fprintf(file, "enhance.no_sprite_flicker=%d\n", gbrt_no_sprite_limit ? 1 : 0);
 +    fprintf(file, "enhance.no_slowdown=%d\n", gbrt_lagfix_max_cycles != 0 ? 1 : 0);
++    fprintf(file, "enhance.rumble=%d\n", gbrt_rumble_enabled ? 1 : 0);
  
      for (int action = 0; action < GB_INPUT_ACTION_COUNT; action++) {
          for (int slot = 0; slot < 2; slot++) {
-@@ -1320,6 +1365,14 @@ static void update_runtime_action_state(GBContext* ctx) {
+@@ -1320,6 +1376,14 @@ static void update_runtime_action_state(GBContext* ctx) {
                      }
                      break;
  
@@ -261,7 +305,7 @@ index 9e4eeb7..40b362c 100644
                  case GB_INPUT_ACTION_FAST_FORWARD:
                  case GB_INPUT_ACTION_RIGHT:
                  case GB_INPUT_ACTION_LEFT:
-@@ -2332,6 +2385,17 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
+@@ -2332,6 +2396,21 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
  
          ImGui::Checkbox("Show Overlay", &g_show_overlay);
          ImGui::Checkbox("Smooth Slow Frames", &g_smooth_lcd_transitions);
@@ -276,10 +320,22 @@ index 9e4eeb7..40b362c 100644
 +            gbrt_lagfix_max_cycles = no_slowdown ? GBRT_LAGFIX_DEFAULT_CYCLES : 0;
 +            save_runtime_preferences();
 +        }
++        if (ImGui::Checkbox("Rumble", &gbrt_rumble_enabled)) {
++            if (!gbrt_rumble_enabled && g_controller) SDL_GameControllerRumble(g_controller, 0, 0, 0);
++            save_runtime_preferences();
++        }
          if (ImGui::SliderInt("Speed %", &g_speed_percent, 10, 500)) {
              reset_audio_output_buffer(true);
          }
-@@ -3141,6 +3205,13 @@ bool gb_platform_init(int scale) {
+@@ -3128,6 +3207,7 @@ bool gb_platform_test_audio_concurrency(uint32_t frames,
+ 
+ bool gb_platform_init(int scale) {
+     g_benchmark_mode = g_benchmark_mode || env_flag_enabled("GBRECOMP_BENCHMARK");
++    gbrt_rumble_output = rumble_controller;
+     g_scale = scale;
+     if (g_scale < 1) g_scale = 1;
+     if (g_scale > 8) g_scale = 8;
+@@ -3141,6 +3221,13 @@ bool gb_platform_init(int scale) {
      g_script_joypad_buttons = 0xFF;
      g_script_joypad_dpad = 0xFF;
      g_fullscreen = platform_default_fullscreen();
@@ -293,7 +349,7 @@ index 9e4eeb7..40b362c 100644
      g_app_suspended = false;
      g_renderer_reset_pending = false;
      g_show_overlay = false;
-@@ -3732,13 +3803,37 @@ void gb_platform_set_title(const char* title) {
+@@ -3732,13 +3819,37 @@ void gb_platform_set_title(const char* title) {
   * Save Data
   * ========================================================================== */
  
@@ -333,7 +389,7 @@ index 9e4eeb7..40b362c 100644
          snprintf(buffer, size, "%s", resolved.lexically_normal().string().c_str());
          return;
      }
-@@ -4205,5 +4300,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
+@@ -4205,5 +4316,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
  void gb_platform_set_screenshot_prefix(const char* prefix) { (void)prefix; }
  
  void gb_platform_register_context(GBContext* ctx) { (void)ctx; }

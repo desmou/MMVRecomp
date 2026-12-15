@@ -66,7 +66,7 @@
       "id": "main",
       "format": "ini",
       "file": [{"path": "{data}/settings/runtime_prefs.ini"}],
-      "new": {"enhance.no_sprite_flicker": "1", "enhance.no_slowdown": "1"}
+      "new": {"enhance.no_sprite_flicker": "1", "enhance.no_slowdown": "1", "enhance.rumble": "1"}
     },
     {
       "id": "launcher",
@@ -121,6 +121,17 @@
         {"label": "Off", "set": {"enhance.no_slowdown": "0"}}
       ],
       "defaults": {"enhance.no_slowdown": "1"}
+    },
+    {
+      "id": "rumble",
+      "label": "Rumble",
+      "group": "Enhancements",
+      "help": "Shakes your controller when Mega Man is hit or destroyed, when he fires a charged shot, and when an enemy or a boss is destroyed.",
+      "choices": [
+        {"label": "On", "set": {"enhance.rumble": "1"}},
+        {"label": "Off", "set": {"enhance.rumble": "0"}}
+      ],
+      "defaults": {"enhance.rumble": "1"}
     },
     {
       "id": "autosave",
