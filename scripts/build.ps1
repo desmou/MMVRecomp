@@ -475,7 +475,16 @@ if (Test-Path $marker) {
 # Ninja runs every time: it does nothing when the recompiler is up to date, and
 # finishes a build that was cut short.
 $gbrecomp = Join-Path $fwBuild 'bin\gbrecomp.exe'
+# A recompiler built for another folder (the game folder was moved or copied)
+# is built again: its build files and the runtime it copies name that folder.
+$cache = Join-Path $fwBuild 'CMakeCache.txt'
+if (-not $Clean -and (Test-Path $cache)) {
+    $source = (Select-String -Path $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' | Select-Object -First 1).Matches.Groups[1].Value
+    if (-not $source -or [IO.Path]::GetFullPath($source).TrimEnd('\') -ne [IO.Path]::GetFullPath($framework).TrimEnd('\')) { $Clean = $true }
+}
 if ($Clean -and (Test-Path $fwBuild)) { Remove-Item -Recurse -Force $fwBuild }
+# The runtime copied into each generated game is always this folder's.
+$env:GBRECOMP_RUNTIME_DIR = Join-Path $framework 'runtime'
 Step 0.40 'Building the recompiler'
 if (-not (Test-Path (Join-Path $fwBuild 'build.ninja'))) {
     Invoke-Logged (Join-Path $work 'framework-configure.log') 'cmake' (@('-G', 'Ninja', '-S', $framework, '-B', $fwBuild) + $toolArgs)
