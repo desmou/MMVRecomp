@@ -5,7 +5,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch and automatic save. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). It can also play **Mega Man V DX**, the full-color version made by the [Mega Man World 5 DX](https://www.marcrobledo.com/game-boy/mega-man-world-5-dx/) patch by Kensu William and Marc Max; see [Mega Man V DX](#mega-man-v-dx). Either game can also be played with [Mega Buster Restoration](https://github.com/tonyjih/Mega-Man-World-5-Mega-Buster-Restoration) by Tony Jih, which restores the Mega Buster as a second main weapon; see [Mega Buster Restoration](#mega-buster-restoration). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.5.0 release notes](release/notes-0.5.0.md)
+**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch, automatic save and controller rumble. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). It can also play **Mega Man V DX**, the full-color version made by the [Mega Man World 5 DX](https://www.marcrobledo.com/game-boy/mega-man-world-5-dx/) patch by Kensu William and Marc Max; see [Mega Man V DX](#mega-man-v-dx). Either game can also be played with [Mega Buster Restoration](https://github.com/tonyjih/Mega-Man-World-5-Mega-Buster-Restoration) by Tony Jih, which restores the Mega Buster as a second main weapon; see [Mega Buster Restoration](#mega-buster-restoration). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.6.0 release notes](release/notes-0.6.0.md)
 
 > **Mega Man V (USA) ROM required.** Use `Mega Man V (USA) (SGB Enhanced).gb`, 524,288 bytes, CRC32 `72e6d21d`, SHA-1 `9a7da0e4d3f49e4a0b94e85cd64e28a687d81260`. The download contains no game data, no patch and no code generated from either. The launcher builds the game on your computer from your own copy.
 
@@ -27,7 +27,7 @@ After that, open **MegaManVRecomp** and click **Play**. The launcher has five pa
 | Page | What it holds |
 | --- | --- |
 | Home | The current state and the build's progress. |
-| Enhancements | Switches for No sprite flicker, No slowdown and Automatic save. |
+| Enhancements | Switches for No sprite flicker, No slowdown, Automatic save and Rumble. |
 | Hacks | Mega Man V DX and Mega Buster Restoration: tick one to add it from its patch. The two boxes choose the game Play starts. |
 | Controls | The default keyboard and controller bindings. |
 | Build & saves | Choose a different ROM, rebuild, open the build log, open the saves folder. |
@@ -188,12 +188,15 @@ Controllers work without setup. The shoulder buttons switch weapons.
 | No slowdown | When the game is still working on a frame as the screen finishes drawing, hardware time is held until it is done, so the frame is not dropped. Loading between scenes is also shorter. | Launcher, or F10 during play |
 | Weapon quick-switch | Previous / next weapon selects the next weapon you own without opening the menu. It works whenever the game would let you open the weapon menu. | Do not press it |
 | Automatic save | Progress is written to `MegaManV.autosave` in the save folder as it changes. To continue, choose **PASS WORD** on the title screen: the grid is already filled in, so press Start. | Launcher, or set `MMV_AUTOSAVE=0` |
+| Rumble | A controller with rumble shakes when Mega Man is hit or destroyed, when he fires a charged shot, and when an enemy or a boss is destroyed. | Launcher, or F10 during play |
 
 Automatic save stores exactly what a password stores: bosses beaten, items and P-chips. It does not store your position inside a stage; use save states (F5 / F8) for that. If a new game overwrites a save with more bosses beaten, the old one is kept as `MegaManV.autosave.bak`.
 
-With all three off, the game behaves exactly as the unmodified recompilation.
+Rumble follows the sounds the game plays: the same sound always shakes the controller the same way. It changes nothing in the game. Controllers without rumble, and the keyboard, ignore it.
 
-The launcher's first two switches edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
+With No sprite flicker, No slowdown and Automatic save off, the game behaves exactly as the unmodified recompilation.
+
+The launcher's No sprite flicker, No slowdown and Rumble switches edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
 
 ## Test
 
@@ -201,21 +204,24 @@ The launcher's first two switches edit the game's own preferences file, `%APPDAT
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
 
-The script runs four headless checks and compares frame hashes:
+The script runs five headless checks. The first four compare frame hashes:
 
 1. **Original behaviour.** Intro, title, opening scenes and the start of the first stage with every enhancement off. 13 of these 14 frames are pixel-identical to PyBoy; the other is the same picture one frame apart, during a scene transition.
 2. **Sprite limit.** The same route with all but one sprite per line drawn by the new code path. The frames must not change.
 3. **No slowdown.** The same route with slowdown removal on. Each recorded frame was matched to a PyBoy frame from slightly later in the original timeline.
 4. **Save and weapons.** A saved game pre-fills the password screen, the game accepts it, and quick-switch then selects each of five owned weapons in turn.
+5. **Rumble.** A saved game is loaded, Mega Man fires a charged shot, then walks into the first enemies until he has lost every life. The rumbles the game asks for, and their frames, must match a list. No controller is needed: each one is logged. PyBoy requests the same sounds at the same frames.
 
-When Mega Man V DX is built, the same four checks run on it with routes of its own, because its title screen takes one press fewer. Of the 19 frames in its first check, 12 are pixel-identical to PyBoy running the patched ROM as a Game Boy Color game, compared as 15-bit colors; the other 7 are the same pictures one frame later here than there. Without it, the script says that Mega Man V DX was skipped.
+When Mega Man V DX is built, the same five checks run on it with routes of its own, because its title screen takes one press fewer. Of the 19 frames in its first check, 12 are pixel-identical to PyBoy running the patched ROM as a Game Boy Color game, compared as 15-bit colors; the other 7 are the same pictures one frame later here than there. Without it, the script says that Mega Man V DX was skipped.
 
-When a game with Mega Buster Restoration is built, three checks run on it:
+When a game with Mega Buster Restoration is built, four checks run on it:
 
 1. **Original behaviour** and **Save and weapons** from above, against the frames expected of the game without the hack. They must match exactly: the hack changes nothing on these routes until the Mega Buster Mk II is bought.
 2. **Mega Buster Mk II.** A saved game is loaded, the Mega Buster Mk II is bought in Dr. Light's Laboratory, Select on the pause menu switches to it, it fires plain and charged shots, and quick-switch goes through the special weapons and back to it. The automatic save must then hold the purchase. The 14 frames up to the charged shots are pixel-identical to PyBoy running the patched ROM, 7 of them one frame later here than there; quick-switch does not exist there, so the last 7 frames are only compared with earlier runs.
 
-The same three run for Mega Man V DX with the hack, with the same result against PyBoy.
+3. **Rumble**, against the list for the game without the hack: the hack does not change these sounds, and its own plain and charged shots use the same ones as the Mega Arm.
+
+The same four run for Mega Man V DX with the hack, with the same result against PyBoy.
 
 ## Status
 
@@ -224,6 +230,7 @@ The same three run for Mega Man V DX with the hack, with the same result against
 - Only the opening, the password screen and the start of the first stage have been exercised. Later stages may reach code the static scan missed; the runtime then falls back to its interpreter, and `--report-interpreter-hotspots` lists the addresses to add to `entry_points.txt`.
 - No scene with more than ten sprites on a line, and no slowdown during action, has been captured yet, so those two enhancements are verified by construction and on loading screens, not in a busy fight.
 - Quick-switch has not been tried during a boss fight or in the final stages.
+- Rumble has not been felt on a controller: the tests only check which rumbles the game asks for, and when. The rumbles for a destroyed enemy and a destroyed boss come from reading the game's code; a destroyed enemy has been seen in a test run, a destroyed boss has not. How strong and long each one is was chosen without trying it, and may need tuning.
 - The settings checkboxes and the new key and controller bindings compile and load but have not been exercised by hand.
 - The launcher's build, rebuild, settings and Play steps are tested, including on a folder with no build tools installed. Its file dialog is the standard Windows one and was not driven by the tests.
 - `recomplauncher.json` passes RecompLauncher's schema. The setup and play steps are tested with the arguments and environment RecompLauncher gives them: a wrong file, a zipped ROM, a build that is already current, a rebuild without the ROM after a new version, a setup that was cancelled halfway, and the settings files. None of it has been tested inside RecompLauncher.
@@ -239,13 +246,15 @@ The same three run for Mega Man V DX with the hack, with the same result against
 
 ## How the enhancements work
 
-`patches/gb-recompiled-runtime.patch` adds to the runtime: the two display and timing options, two bindable actions, and three hooks (on HALT, on a jump to a reserved trap address, and once per frame). `src/mmv_enhancements.c` uses them. At the game's per-frame wait it swaps the return address for the trap address, then pushes a chain of return addresses so the game runs its own weapon-change, HUD and password routines before resuming. No game code or data is stored in this repository; the file contains only addresses.
+`patches/gb-recompiled-runtime.patch` adds to the runtime: the two display and timing options, a Rumble switch with a function that drives the controller's motors, two bindable actions, and three hooks (on HALT, on a jump to a reserved trap address, and once per frame). `src/mmv_enhancements.c` uses them. At the game's per-frame wait it swaps the return address for the trap address, then pushes a chain of return addresses so the game runs its own weapon-change, HUD and password routines before resuming. No game code or data is stored in this repository; the file contains only addresses.
 
 Mega Man World 5 DX 1.6.2 keeps every routine these hooks use at the address it has in the original, so the same file serves both games. Mega Man V DX is compiled with `MMV_DX` defined, which only changes the name of its save file. This is why one exact version of the patch is pinned in `dx_identity.txt`.
 
 Mega Buster Restoration 2.0.1 does not change any of those routines either, in Mega Man V or in Mega Man V DX, so the games with it are compiled from the same file with no change. Quick-switch runs the game's own weapon-change routine, which is how it comes back to the Mega Buster when that is selected. The hack's purchase flag is one of the bytes a password stores, so the automatic save keeps it without knowing about it.
 
-Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOWDOWN` and `MMV_AUTOSAVE` take `0` or `1`; `MMV_DEBUG=1` logs each distinct wait site the game reaches.
+For rumble, the same file reads the game's sound queue at that wait: the game queues every sound it asks for during a frame and plays them right after the wait, so each sound is seen once. The sounds that shake the controller, strongest first, are a destroyed boss, Mega Man destroyed, Mega Man hit, a charged shot and a destroyed enemy. A weaker one does not cut a stronger one short.
+
+Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOWDOWN`, `MMV_AUTOSAVE` and `MMV_RUMBLE` take `0` or `1`; `MMV_DEBUG=1` logs each distinct wait site the game reaches and each rumble.
 
 ## Layout
 
