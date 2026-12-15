@@ -108,13 +108,15 @@ static bool g_password_seen = false;
 static uint64_t g_last_write_frame = 0;
 
 /* Rumble: strength of the low- and high-frequency motors (0-0xFFFF) and how
- * long, in milliseconds. A stronger rumble still running is not cut short by a
- * weaker one. */
+ * long, in milliseconds, at Medium strength; the runtime scales them for Low
+ * and High. A stronger rumble still running is not cut short by a weaker one.
+ * The same table as the Mega Man 7 recompilation. */
 #define HIT_MIN_MS                150u    /* a hit taking one bar or less */
 #define HIT_MAX_MS                250u    /* a hit taking HIT_MAX_BARS or more */
 #define HIT_MAX_BARS              8u
 #define HIT_DEFAULT_BARS          2u      /* when the life it took is not seen */
 #define ENEMY_DESTROYED_GAP       12u     /* frames: at most one tap in this time */
+#define TAP_MS                    70u
 static uint8_t g_queue_seen = SOUND_QUEUE_FIRST; /* next queue entry not yet looked at */
 static uint64_t g_queue_frame = UINT64_MAX;
 static uint8_t g_life = 0;            /* at the last frame's wait */
@@ -124,6 +126,9 @@ static uint64_t g_rumble_until = 0;   /* frame */
 static uint32_t g_rumble_strength = 0;
 static uint64_t g_enemy_tap_frame = 0;
 static bool g_enemy_tapped = false;
+/* MMV_DEBUG: what reached the controller, after the strength setting. */
+static void (*g_platform_rumble)(uint16_t low, uint16_t high, uint32_t ms) = NULL;
+static uint16_t g_sent_low = 0, g_sent_high = 0;
 
 #define MAX_TEST_ACTIONS 16
 static struct { uint64_t frame; int dir; } g_test_actions[MAX_TEST_ACTIONS];
@@ -308,10 +313,20 @@ static void rumble(GBContext* ctx, const char* name, uint16_t low, uint16_t high
     const uint64_t now = ctx->completed_frames;
     const uint32_t strength = (uint32_t)low + high;
     if (now < g_rumble_until && strength < g_rumble_strength) return;
-    g_rumble_until = now + (ms * 60u + 999u) / 1000u;
+    g_rumble_until = now + (ms * 60u + 500u) / 1000u;
     g_rumble_strength = strength;
-    if (g_debug) fprintf(stderr, "[MMV] rumble %s frame=%llu ms=%u\n", name, (unsigned long long)now, (unsigned)ms);
+    g_sent_low = g_sent_high = 0;
     gbrt_rumble(low, high, ms);
+    if (g_debug) {
+        fprintf(stderr, "[MMV] rumble %s frame=%llu ms=%u low=%04X high=%04X\n", name, (unsigned long long)now,
+                (unsigned)ms, g_sent_low, g_sent_high);
+    }
+}
+
+static void debug_rumble_output(uint16_t low, uint16_t high, uint32_t ms) {
+    g_sent_low = low;
+    g_sent_high = high;
+    if (g_platform_rumble) g_platform_rumble(low, high, ms);
 }
 
 /* A hit: medium, longer and stronger the more life it took. */
@@ -334,7 +349,7 @@ static void on_sound(GBContext* ctx, uint8_t sound) {
             if (g_enemy_tapped && ctx->completed_frames - g_enemy_tap_frame < ENEMY_DESTROYED_GAP) break;
             g_enemy_tapped = true;
             g_enemy_tap_frame = ctx->completed_frames;
-            rumble(ctx, "enemy-destroyed", 0x1800, 0x3800, 70);
+            rumble(ctx, "enemy-destroyed", 0x1800, 0x3800, TAP_MS);
             break;
         default: break;
     }
@@ -363,7 +378,7 @@ static void check_rumble(GBContext* ctx) {
         return;
     }
     const uint8_t bar = gb_read8(ctx, RAM_BOSS_BAR);
-    if (g_boss_bar >= 0 && bar < g_boss_bar && bar > 0) rumble(ctx, "boss-hit", 0x2000, 0x4800, 70);
+    if (g_boss_bar >= 0 && bar < g_boss_bar && bar > 0) rumble(ctx, "boss-hit", 0x2000, 0x4800, TAP_MS);
     g_boss_bar = bar;
 }
 
@@ -460,8 +475,16 @@ static void initialise(void) {
         gbrt_lagfix_max_cycles = env_flag("MMV_NO_SLOWDOWN", true) ? GBRT_LAGFIX_DEFAULT_CYCLES : 0;
     }
     if (getenv("MMV_RUMBLE")) gbrt_rumble_enabled = env_flag("MMV_RUMBLE", true);
+    const char* strength = getenv("MMV_RUMBLE_STRENGTH");
+    if (strength && strcmp(strength, "low") == 0) gbrt_rumble_strength = GBRT_RUMBLE_LOW;
+    if (strength && strcmp(strength, "medium") == 0) gbrt_rumble_strength = GBRT_RUMBLE_MEDIUM;
+    if (strength && strcmp(strength, "high") == 0) gbrt_rumble_strength = GBRT_RUMBLE_HIGH;
     g_autosave_enabled = env_flag("MMV_AUTOSAVE", true);
     g_debug = env_flag("MMV_DEBUG", false);
+    if (g_debug) {
+        g_platform_rumble = gbrt_rumble_output;
+        gbrt_rumble_output = debug_rumble_output;
+    }
     if (getenv("MMV_TEST_SPRITE_SELECT_LIMIT")) {
         const int limit = atoi(getenv("MMV_TEST_SPRITE_SELECT_LIMIT"));
         if (limit >= 1 && limit <= 10) gbrt_sprite_select_limit = limit;

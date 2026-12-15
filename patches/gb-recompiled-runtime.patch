@@ -1,8 +1,8 @@
 diff --git a/runtime/include/gbrt.h b/runtime/include/gbrt.h
-index 4c588b9..9d2d353 100644
+index 4c588b9..80ff6a1 100644
 --- a/runtime/include/gbrt.h
 +++ b/runtime/include/gbrt.h
-@@ -56,6 +56,41 @@ typedef struct {
+@@ -56,6 +56,45 @@ typedef struct {
   * ========================================================================== */
  
  extern bool gbrt_trace_enabled;
@@ -36,6 +36,10 @@ index 4c588b9..9d2d353 100644
 + *  any rumble in progress. Does nothing while gbrt_rumble_enabled is off or
 + *  without a controller that rumbles. */
 +extern bool gbrt_rumble_enabled;
++/** Rumble strength: GBRT_RUMBLE_LOW, _MEDIUM or _HIGH, which scale every
++ *  rumble to 60, 100 or 130 percent (each motor at most 0xFFFF). */
++enum { GBRT_RUMBLE_LOW = 0, GBRT_RUMBLE_MEDIUM = 1, GBRT_RUMBLE_HIGH = 2 };
++extern int gbrt_rumble_strength;
 +void gbrt_rumble(uint16_t low, uint16_t high, uint32_t ms);
 +/** Set by the platform layer to the function that drives the controller. */
 +extern void (*gbrt_rumble_output)(uint16_t low, uint16_t high, uint32_t ms);
@@ -45,7 +49,7 @@ index 4c588b9..9d2d353 100644
  extern bool gbrt_dispatch_fallback_tracking_enabled;
  extern bool gbrt_rgb_framebuffer_enabled;
 diff --git a/runtime/src/gbrt.c b/runtime/src/gbrt.c
-index cb01b84..281b7cc 100644
+index cb01b84..f87dad1 100644
 --- a/runtime/src/gbrt.c
 +++ b/runtime/src/gbrt.c
 @@ -4625,6 +4625,16 @@ void gbrt_execute_dispatch_fallback(GBContext* ctx,
@@ -65,7 +69,7 @@ index cb01b84..281b7cc 100644
      const uint64_t instructions_before = ctx->total_interpreter_instructions;
      const uint32_t cycles_before = ctx->cycles;
      gbrt_note_dispatch_fallback(ctx, bank, addr);
-@@ -5152,8 +5162,62 @@ static uint32_t gb_halt_fast_forward_cycles(GBContext* ctx, uint32_t run_start,
+@@ -5152,8 +5162,72 @@ static uint32_t gb_halt_fast_forward_cycles(GBContext* ctx, uint32_t run_start,
      return cycles;
  }
  
@@ -78,10 +82,20 @@ index cb01b84..281b7cc 100644
 +void (*gbrt_frame_hook)(GBContext* ctx) = NULL;
 +void (*gbrt_game_action_hook)(GBContext* ctx, int action) = NULL;
 +bool gbrt_rumble_enabled = true;
++int gbrt_rumble_strength = GBRT_RUMBLE_MEDIUM;
 +void (*gbrt_rumble_output)(uint16_t low, uint16_t high, uint32_t ms) = NULL;
 +
++static uint16_t gbrt_rumble_scale(uint16_t motor, uint32_t percent) {
++    const uint32_t scaled = (uint32_t)motor * percent / 100u;
++    return (uint16_t)(scaled > 0xFFFFu ? 0xFFFFu : scaled);
++}
++
 +void gbrt_rumble(uint16_t low, uint16_t high, uint32_t ms) {
-+    if (gbrt_rumble_enabled && gbrt_rumble_output) gbrt_rumble_output(low, high, ms);
++    static const uint32_t percent[] = {60u, 100u, 130u};
++    if (!gbrt_rumble_enabled || !gbrt_rumble_output) return;
++    int level = gbrt_rumble_strength;
++    if (level < GBRT_RUMBLE_LOW || level > GBRT_RUMBLE_HIGH) level = GBRT_RUMBLE_MEDIUM;
++    gbrt_rumble_output(gbrt_rumble_scale(low, percent[level]), gbrt_rumble_scale(high, percent[level]), ms);
 +}
 +
 +/* Returns true while hardware time is being held for a late game frame. */
@@ -128,7 +142,7 @@ index cb01b84..281b7cc 100644
  #ifdef GBRT_ENABLE_PERFORMANCE_COUNTERS
      gbrt_profile_note_tick(ctx, cycles);
  #endif
-@@ -5513,6 +5577,7 @@ void gb_reset_frame(GBContext* ctx) {
+@@ -5513,6 +5587,7 @@ void gb_reset_frame(GBContext* ctx) {
      }
      ctx->frame_done = 0;
      ctx->frame_cycles = 0;
@@ -136,7 +150,7 @@ index cb01b84..281b7cc 100644
      ctx->frame_dispatch_fallbacks = 0;
      ctx->frame_first_fallback_bank = 0;
      ctx->frame_first_fallback_addr = 0;
-@@ -5535,6 +5600,7 @@ void gb_halt(GBContext* ctx) { ctx->halted = 1; }
+@@ -5535,6 +5610,7 @@ void gb_halt(GBContext* ctx) { ctx->halted = 1; }
  
  void gbrt_execute_halt(GBContext* ctx, uint16_t next_pc, uint32_t cycles) {
      ctx->pc = next_pc;
@@ -145,7 +159,7 @@ index cb01b84..281b7cc 100644
          (gb_read8(ctx, 0xFFFF) & gb_read8(ctx, 0xFF0F) & 0x1F)) {
          ctx->halted = 0;
 diff --git a/runtime/src/platform_sdl.cpp b/runtime/src/platform_sdl.cpp
-index 9e4eeb7..4f4d264 100644
+index 9e4eeb7..200548f 100644
 --- a/runtime/src/platform_sdl.cpp
 +++ b/runtime/src/platform_sdl.cpp
 @@ -114,7 +114,9 @@ typedef enum GBInputAction {
@@ -259,7 +273,7 @@ index 9e4eeb7..4f4d264 100644
      g_controller_bindings[GB_INPUT_ACTION_SELECT][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_BACK);
      g_controller_bindings[GB_INPUT_ACTION_START][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_BUTTON, SDL_CONTROLLER_BUTTON_START);
      g_controller_bindings[GB_INPUT_ACTION_FAST_FORWARD][0] = make_binding(GB_INPUT_BINDING_CONTROLLER_AXIS_POSITIVE, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
-@@ -1044,6 +1083,20 @@ static void load_runtime_preferences(void) {
+@@ -1044,6 +1083,26 @@ static void load_runtime_preferences(void) {
                      continue;
                  }
  
@@ -276,21 +290,31 @@ index 9e4eeb7..4f4d264 100644
 +                    gbrt_rumble_enabled = strtol(value, NULL, 10) != 0;
 +                    continue;
 +                }
++                if (strcmp(key, "enhance.rumble_strength") == 0) {
++                    if (strcmp(value, "low") == 0) gbrt_rumble_strength = GBRT_RUMBLE_LOW;
++                    else if (strcmp(value, "high") == 0) gbrt_rumble_strength = GBRT_RUMBLE_HIGH;
++                    else gbrt_rumble_strength = GBRT_RUMBLE_MEDIUM;
++                    continue;
++                }
 +
                  bool is_keyboard = strncmp(key, "keyboard.", 9) == 0;
                  bool is_controller = strncmp(key, "controller.", 11) == 0;
                  if (!is_keyboard && !is_controller) {
-@@ -1183,6 +1236,9 @@ static void save_runtime_preferences(void) {
+@@ -1183,6 +1242,13 @@ static void save_runtime_preferences(void) {
              g_audio_volume_percent.load(std::memory_order_relaxed));
      fprintf(file, "audio.device_name=%s\n", g_audio_target_device_name.c_str());
      fprintf(file, "savestate.slot=%d\n", g_savestate_slot);
 +    fprintf(file, "enhance.no_sprite_flicker=%d\n", gbrt_no_sprite_limit ? 1 : 0);
 +    fprintf(file, "enhance.no_slowdown=%d\n", gbrt_lagfix_max_cycles != 0 ? 1 : 0);
 +    fprintf(file, "enhance.rumble=%d\n", gbrt_rumble_enabled ? 1 : 0);
++    fprintf(file, "enhance.rumble_strength=%s\n",
++            gbrt_rumble_strength == GBRT_RUMBLE_LOW    ? "low"
++            : gbrt_rumble_strength == GBRT_RUMBLE_HIGH ? "high"
++                                                       : "medium");
  
      for (int action = 0; action < GB_INPUT_ACTION_COUNT; action++) {
          for (int slot = 0; slot < 2; slot++) {
-@@ -1320,6 +1376,14 @@ static void update_runtime_action_state(GBContext* ctx) {
+@@ -1320,6 +1386,14 @@ static void update_runtime_action_state(GBContext* ctx) {
                      }
                      break;
  
@@ -305,7 +329,7 @@ index 9e4eeb7..4f4d264 100644
                  case GB_INPUT_ACTION_FAST_FORWARD:
                  case GB_INPUT_ACTION_RIGHT:
                  case GB_INPUT_ACTION_LEFT:
-@@ -2332,6 +2396,21 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
+@@ -2332,6 +2406,27 @@ static void render_frame_internal(const uint32_t* framebuffer, bool count_guest_
  
          ImGui::Checkbox("Show Overlay", &g_show_overlay);
          ImGui::Checkbox("Smooth Slow Frames", &g_smooth_lcd_transitions);
@@ -324,10 +348,16 @@ index 9e4eeb7..4f4d264 100644
 +            if (!gbrt_rumble_enabled && g_controller) SDL_GameControllerRumble(g_controller, 0, 0, 0);
 +            save_runtime_preferences();
 +        }
++        ImGui::BeginDisabled(!gbrt_rumble_enabled);
++        if (ImGui::Combo("Rumble Strength", &gbrt_rumble_strength, "Low\0Medium\0High\0")) {
++            gbrt_rumble(0xA000, 0x6000, 200); // a sample: a medium hit at the new strength
++            save_runtime_preferences();
++        }
++        ImGui::EndDisabled();
          if (ImGui::SliderInt("Speed %", &g_speed_percent, 10, 500)) {
              reset_audio_output_buffer(true);
          }
-@@ -3128,6 +3207,7 @@ bool gb_platform_test_audio_concurrency(uint32_t frames,
+@@ -3128,6 +3223,7 @@ bool gb_platform_test_audio_concurrency(uint32_t frames,
  
  bool gb_platform_init(int scale) {
      g_benchmark_mode = g_benchmark_mode || env_flag_enabled("GBRECOMP_BENCHMARK");
@@ -335,7 +365,7 @@ index 9e4eeb7..4f4d264 100644
      g_scale = scale;
      if (g_scale < 1) g_scale = 1;
      if (g_scale > 8) g_scale = 8;
-@@ -3141,6 +3221,13 @@ bool gb_platform_init(int scale) {
+@@ -3141,6 +3237,13 @@ bool gb_platform_init(int scale) {
      g_script_joypad_buttons = 0xFF;
      g_script_joypad_dpad = 0xFF;
      g_fullscreen = platform_default_fullscreen();
@@ -349,7 +379,7 @@ index 9e4eeb7..4f4d264 100644
      g_app_suspended = false;
      g_renderer_reset_pending = false;
      g_show_overlay = false;
-@@ -3732,13 +3819,37 @@ void gb_platform_set_title(const char* title) {
+@@ -3732,13 +3835,37 @@ void gb_platform_set_title(const char* title) {
   * Save Data
   * ========================================================================== */
  
@@ -389,7 +419,7 @@ index 9e4eeb7..4f4d264 100644
          snprintf(buffer, size, "%s", resolved.lexically_normal().string().c_str());
          return;
      }
-@@ -4205,5 +4316,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
+@@ -4205,5 +4332,8 @@ void gb_platform_set_dump_frames(const char* frames) { (void)frames; }
  void gb_platform_set_screenshot_prefix(const char* prefix) { (void)prefix; }
  
  void gb_platform_register_context(GBContext* ctx) { (void)ctx; }

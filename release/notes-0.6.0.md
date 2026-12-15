@@ -16,7 +16,7 @@ The launcher is not signed, so Windows may show a SmartScreen prompt the first t
 
 ## What is new
 
-- **Rumble.** A weaker rumble does not cut a stronger one short. It changes nothing in the game, and controllers without rumble ignore it.
+- **Rumble.** These are the Medium strength; Low is 60 percent of it and High 130 percent. A weaker rumble does not cut a stronger one short. It changes nothing in the game, and controllers without rumble ignore it.
 
   | Event | Rumble |
   |---|---|
@@ -27,8 +27,9 @@ The launcher is not signed, so Windows may show a SmartScreen prompt the first t
   | Boss hit | A very light tap |
   | Enemy destroyed | A very light tap, at most one every 0.2 s |
 
-- **One switch, three places.** Rumble is on by default. Turn it off on the launcher's Enhancements page, with **Rumble** in the F10 menu during play, or with the Rumble setting in RecompLauncher; all three change the same setting.
-- **From source.** `MMV_RUMBLE=0` or `1` overrides the setting for one run, `scripts\launcher_play.cmd` takes `--rumble-on` and `--rumble-off`, and `scripts\test.ps1` checks which rumbles each built game asks for on two test routes, on which frames and for how long.
+- **The same table as Mega Man 7.** The [Mega Man 7 recompilation](https://github.com/desmou/MM7Recomp) uses these rumbles too.
+- **One switch, three places.** Rumble is on, at Medium, by default. Turn it off or choose Low, Medium or High on the launcher's Enhancements page, in the F10 menu during play, or in RecompLauncher's settings; all three change the same settings. Changing the strength in the F10 menu gives a short sample rumble.
+- **From source.** `MMV_RUMBLE=0` or `1` and `MMV_RUMBLE_STRENGTH=low`, `medium` or `high` override the settings for one run, `scripts\launcher_play.cmd` takes `--rumble-on`, `--rumble-off`, `--rumble-low`, `--rumble-medium` and `--rumble-high`, and `scripts\test.ps1` checks which rumbles each built game asks for on two test routes, on which frames, for how long and how strongly, at each strength.
 
 ## Updating from 0.5.0
 
@@ -42,7 +43,7 @@ Extract this download over your 0.5.0 folder, or update in RecompLauncher. The g
 
 - Rumble has not been felt on a controller during testing: the tests check which rumbles the game asks for, when and for how long, not the motors. How strong and how long each one is was chosen without trying it and may change in a later version.
 - The rumbles for a boss hit and a destroyed boss come from reading the game's code; no boss was reached in testing. The others were all seen on test routes, but never several enemies destroyed at once, so the limit on enemy taps is untested.
-- The F10 menu's Rumble box has not been clicked by hand; the launcher's box and the environment variable have been tested.
+- The F10 menu's Rumble box and strength choice have not been clicked by hand, so its sample rumble is untested; the launcher's choices and the environment variables have been tested.
 - Mega Buster Restoration is tested on one route in each game; its shots have not been tried against enemies or bosses.
 - Only Mega Buster Restoration 2.0.1 and Mega Man World 5 DX 1.6.2 are supported.
 - Windows x64 only. Setup needs Windows PowerShell, so it is not expected to work through Proton or Wine; that is untested.

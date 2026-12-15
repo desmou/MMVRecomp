@@ -66,7 +66,7 @@
       "id": "main",
       "format": "ini",
       "file": [{"path": "{data}/settings/runtime_prefs.ini"}],
-      "new": {"enhance.no_sprite_flicker": "1", "enhance.no_slowdown": "1", "enhance.rumble": "1"}
+      "new": {"enhance.no_sprite_flicker": "1", "enhance.no_slowdown": "1", "enhance.rumble": "1", "enhance.rumble_strength": "medium"}
     },
     {
       "id": "launcher",
@@ -132,6 +132,18 @@
         {"label": "Off", "set": {"enhance.rumble": "0"}}
       ],
       "defaults": {"enhance.rumble": "1"}
+    },
+    {
+      "id": "rumble_strength",
+      "label": "Rumble strength",
+      "group": "Enhancements",
+      "help": "How strongly the controller shakes: Low is 60 percent of Medium, High 130 percent.",
+      "choices": [
+        {"label": "Low", "set": {"enhance.rumble_strength": "low"}},
+        {"label": "Medium", "set": {"enhance.rumble_strength": "medium"}},
+        {"label": "High", "set": {"enhance.rumble_strength": "high"}}
+      ],
+      "defaults": {"enhance.rumble_strength": "medium"}
     },
     {
       "id": "autosave",

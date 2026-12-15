@@ -1,7 +1,7 @@
-# <frame> <rumble> <ms> for tests/rumble-enemies.input on Mega Man V: firing while walking and jumping,
+# <frame> <rumble> <ms> <low motor> <high motor> at Medium strength, for tests/rumble-enemies.input on Mega Man V: firing while walking and jumping,
 # a hit taking three bars, and a destroyed enemy. Compared only with earlier runs: PyBoy requests the
 # same first sounds and takes the same life, but drifts a few frames from the first hit on.
-2162 hit 178
-2395 destroyed 600
-2910 enemy-destroyed 70
-3052 destroyed 600
+2162 hit 178 9DB6 5DB6
+2395 destroyed 600 FFFF A000
+2910 enemy-destroyed 70 1800 3800
+3052 destroyed 600 FFFF A000

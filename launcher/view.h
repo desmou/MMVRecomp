@@ -34,6 +34,8 @@ void set_edition(const std::wstring& text);
 HWND button(Page page, const wchar_t* title, int id, int x, int y, int w, int h);
 HWND label(Page page, const wchar_t* title, int id, int x, int y, int w, int h);
 HWND checkbox(Page page, const wchar_t* title, int id, int x, int y, int w);
+// A radio button; the caller checks one of a set.
+HWND radio(Page page, const wchar_t* title, int id, int x, int y, int w);
 void paint(HDC supplied = nullptr);
 bool draw_item(const DRAWITEMSTRUCT& item);
 LRESULT colors(HDC dc, HWND control);

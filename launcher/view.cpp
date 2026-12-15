@@ -386,7 +386,7 @@ void draw_surface(HDC dc) {
         paragraph(dc, 399, 214, 540, 40, L"Stops the game dropping frames when a scene is busy. Loading between scenes is also shorter.", secondary);
         paragraph(dc, 399, 286, 540, 40, L"Saves your progress as it changes. To continue, choose PASS WORD on the title screen: the grid is already filled in, so press Start.", secondary);
         paragraph(dc, 399, 358, 540, 40, L"Shakes your controller when Mega Man is hit or destroyed, when he fires a charged shot or hits a boss, and when an enemy or a boss is destroyed.", secondary);
-        paragraph(dc, 376, 426, 560, 40, L"No sprite flicker, No slowdown and Rumble can also be changed during play: press F10.", secondary);
+        paragraph(dc, 376, 426, 560, 40, L"No sprite flicker, No slowdown, Rumble and its strength can also be changed during play: press F10.", secondary);
     } else if (page == Page::Hacks) {
         // Credits: each hack is named with its authors, as they name themselves.
         paragraph(dc, 399, 138, 540, 40, L"Mega Man World 5 DX, the Game Boy Color colorization by Kensu William and Marc Max. Tick it and choose their patch file, mmw5dx_v1_6_2.bps.", secondary);
@@ -500,6 +500,11 @@ HWND label(Page which, const wchar_t* title, int id, int x, int y, int w, int h)
 HWND checkbox(Page which, const wchar_t* title, int id, int x, int y, int w) {
     auto child = add(which, L"BUTTON", title, id, BS_AUTOCHECKBOX | WS_TABSTOP, x, y, w, 28);
     SetWindowTheme(child, L"", L""); // Keep the native checkbox and its keyboard/accessibility behavior.
+    return child;
+}
+HWND radio(Page which, const wchar_t* title, int id, int x, int y, int w) {
+    auto child = add(which, L"BUTTON", title, id, BS_RADIOBUTTON | WS_TABSTOP, x, y, w, 28);
+    SetWindowTheme(child, L"", L"");
     return child;
 }
 void layout() {

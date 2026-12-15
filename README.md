@@ -188,7 +188,7 @@ Controllers work without setup. The shoulder buttons switch weapons.
 | No slowdown | When the game is still working on a frame as the screen finishes drawing, hardware time is held until it is done, so the frame is not dropped. Loading between scenes is also shorter. | Launcher, or F10 during play |
 | Weapon quick-switch | Previous / next weapon selects the next weapon you own without opening the menu. It works whenever the game would let you open the weapon menu. | Do not press it |
 | Automatic save | Progress is written to `MegaManV.autosave` in the save folder as it changes. To continue, choose **PASS WORD** on the title screen: the grid is already filled in, so press Start. | Launcher, or set `MMV_AUTOSAVE=0` |
-| Rumble | A controller with rumble shakes when Mega Man is hit or destroyed, when he fires a charged shot or hits a boss, and when an enemy or a boss is destroyed. A hit that takes more life shakes harder and longer. | Launcher, or F10 during play |
+| Rumble | A controller with rumble shakes when Mega Man is hit or destroyed, when he fires a charged shot or hits a boss, and when an enemy or a boss is destroyed. A hit that takes more life shakes harder and longer. Strength: Low, Medium or High. | Launcher, or F10 during play |
 
 Automatic save stores exactly what a password stores: bosses beaten, items and P-chips. It does not store your position inside a stage; use save states (F5 / F8) for that. If a new game overwrites a save with more bosses beaten, the old one is kept as `MegaManV.autosave.bak`.
 
@@ -203,11 +203,11 @@ Rumble follows what the game does: the sounds it plays, Mega Man's life and the 
 | Boss hit | A very light tap |
 | Enemy destroyed | A very light tap, at most one every 0.2 s |
 
-A weaker rumble does not cut a stronger one short.
+These are the Medium strength; Low is 60 percent of it and High 130 percent. A weaker rumble does not cut a stronger one short. The table is the same as in the [Mega Man 7 recompilation](https://github.com/desmou/MM7Recomp).
 
 With No sprite flicker, No slowdown and Automatic save off, the game behaves exactly as the unmodified recompilation.
 
-The launcher's No sprite flicker, No slowdown and Rumble switches edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
+The launcher's No sprite flicker, No slowdown and Rumble switches, and the rumble strength, edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
 
 ## Test
 
@@ -221,7 +221,7 @@ The script runs five headless checks. The first four compare frame hashes:
 2. **Sprite limit.** The same route with all but one sprite per line drawn by the new code path. The frames must not change.
 3. **No slowdown.** The same route with slowdown removal on. Each recorded frame was matched to a PyBoy frame from slightly later in the original timeline.
 4. **Save and weapons.** A saved game pre-fills the password screen, the game accepts it, and quick-switch then selects each of five owned weapons in turn.
-5. **Rumble.** A saved game is loaded, Mega Man fires a charged shot, then walks into the first enemies until he has lost every life. The rumbles the game asks for, their frames and their lengths must match a list. No controller is needed: each one is logged. PyBoy requests the same sounds at the same frames, and the hits take the same life there. A second route fires at enemies and destroys one; PyBoy drifts a few frames from it after the first hit, so it is compared only with earlier runs.
+5. **Rumble.** A saved game is loaded, Mega Man fires a charged shot, then walks into the first enemies until he has lost every life. The rumbles the game asks for, their frames, their lengths and the strength of each motor must match a list, at Medium, High and Low strength. No controller is needed: each one is logged. PyBoy requests the same sounds at the same frames, and the hits take the same life there. A second route fires at enemies and destroys one; PyBoy drifts a few frames from it after the first hit, so it is compared only with earlier runs.
 
 When Mega Man V DX is built, the same five checks run on it with routes of its own, because its title screen takes one press fewer. Of the 19 frames in its first check, 12 are pixel-identical to PyBoy running the patched ROM as a Game Boy Color game, compared as 15-bit colors; the other 7 are the same pictures one frame later here than there. Without it, the script says that Mega Man V DX was skipped.
 
@@ -257,7 +257,7 @@ The same four run for Mega Man V DX with the hack, with the same result against 
 
 ## How the enhancements work
 
-`patches/gb-recompiled-runtime.patch` adds to the runtime: the two display and timing options, a Rumble switch with a function that drives the controller's motors, two bindable actions, and three hooks (on HALT, on a jump to a reserved trap address, and once per frame). `src/mmv_enhancements.c` uses them. At the game's per-frame wait it swaps the return address for the trap address, then pushes a chain of return addresses so the game runs its own weapon-change, HUD and password routines before resuming. No game code or data is stored in this repository; the file contains only addresses.
+`patches/gb-recompiled-runtime.patch` adds to the runtime: the two display and timing options, a Rumble switch and strength with a function that drives the controller's motors, two bindable actions, and three hooks (on HALT, on a jump to a reserved trap address, and once per frame). `src/mmv_enhancements.c` uses them. At the game's per-frame wait it swaps the return address for the trap address, then pushes a chain of return addresses so the game runs its own weapon-change, HUD and password routines before resuming. No game code or data is stored in this repository; the file contains only addresses.
 
 Mega Man World 5 DX 1.6.2 keeps every routine these hooks use at the address it has in the original, so the same file serves both games. Mega Man V DX is compiled with `MMV_DX` defined, which only changes the name of its save file. This is why one exact version of the patch is pinned in `dx_identity.txt`.
 
@@ -265,7 +265,7 @@ Mega Buster Restoration 2.0.1 does not change any of those routines either, in M
 
 For rumble, the same file reads the game's sound queue at that wait: the game queues every sound it asks for during a frame and plays them right after the wait, so each sound is seen once. A hit's sound comes in the frame the life drops, so the life lost since the last frame is the hit's damage. During a boss fight the boss's energy bar is its life, so the bar falling is a hit on the boss.
 
-Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOWDOWN`, `MMV_AUTOSAVE` and `MMV_RUMBLE` take `0` or `1`; `MMV_DEBUG=1` logs each distinct wait site the game reaches and each rumble.
+Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOWDOWN`, `MMV_AUTOSAVE` and `MMV_RUMBLE` take `0` or `1`, `MMV_RUMBLE_STRENGTH` takes `low`, `medium` or `high`; `MMV_DEBUG=1` logs each distinct wait site the game reaches and each rumble, with the motor strengths sent to the controller.
 
 ## Layout
 

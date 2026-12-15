@@ -1,0 +1,9 @@
+# <frame> <rumble> <ms> <low motor> <high motor> for tests/rumble.input on Mega Man V at High strength:
+# the rumbles of tests/rumble.expected with each motor at 130 percent, at most FFFF.
+2101 charged-shot 100 3400 9199
+2653 hit 192 D5F1 82BD
+2753 destroyed 600 FFFF D000
+3374 hit 192 D5F1 82BD
+3474 destroyed 600 FFFF D000
+4098 hit 192 D5F1 82BD
+4222 destroyed 600 FFFF D000

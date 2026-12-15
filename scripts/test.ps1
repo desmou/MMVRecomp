@@ -63,8 +63,8 @@ function Invoke-Route([string]$name, [string]$route, [string]$framesFile, [hasht
 }
 
 # Rumble: replays a route and compares the rumbles the game asked for, with their
-# frames and lengths, against the expected list. No controller is needed: they are logged.
-function Invoke-Rumble([string]$name, [string]$route, [string]$expectedFile, [string]$game, [string]$saveName, [switch]$fixed, [int]$last = 4300) {
+# frames, lengths and motor strengths, against the expected list. No controller is needed: they are logged.
+function Invoke-Rumble([string]$name, [string]$route, [string]$expectedFile, [string]$game, [string]$saveName, [switch]$fixed, [int]$last = 4300, [string]$strength = 'medium') {
     $dir = Join-Path $root "work\test-$name"
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -72,7 +72,7 @@ function Invoke-Rumble([string]$name, [string]$route, [string]$expectedFile, [st
     $expected = @(Get-Content (Join-Path $tests $expectedFile) | Where-Object { $_ -match '^\d' })
     $input = (Get-Content (Join-Path $tests $route) -Raw).Trim()
     $log = Join-Path $dir 'run.log'
-    $environment = @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'; MMV_RUMBLE = '1'; MMV_DEBUG = '1' }
+    $environment = @{ MMV_NO_SLOWDOWN = '0'; MMV_AUTOSAVE = '1'; MMV_NO_SPRITE_FLICKER = '0'; MMV_RUMBLE = '1'; MMV_RUMBLE_STRENGTH = $strength; MMV_DEBUG = '1' }
     $saved = @{}
     foreach ($key in $environment.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $environment[$key]) }
     try {
@@ -83,7 +83,7 @@ function Invoke-Rumble([string]$name, [string]$route, [string]$expectedFile, [st
     }
     Get-Content "$log.err" | Add-Content $log
     if ($p.ExitCode -ne 0) { throw "$name`: game exited with code $($p.ExitCode). See $log" }
-    $actual = @(Get-Content $log | ForEach-Object { if ($_ -match '^\[MMV\] rumble (\S+) frame=(\d+) ms=(\d+)') { "$($Matches[2]) $($Matches[1]) $($Matches[3])" } })
+    $actual = @(Get-Content $log | ForEach-Object { if ($_ -match '^\[MMV\] rumble (\S+) frame=(\d+) ms=(\d+) low=(\w+) high=(\w+)') { "$($Matches[2]) $($Matches[1]) $($Matches[3]) $($Matches[4]) $($Matches[5])" } })
     if ($Record -and -not $fixed) {
         $header = Get-Content (Join-Path $tests $expectedFile) | Where-Object { $_ -match '^#' }
         @($header) + $actual | Set-Content (Join-Path $tests $expectedFile) -Encoding ascii
@@ -115,6 +115,9 @@ Invoke-Route 'save-and-weapons' 'route2.input' 'route2.frames' @{ MMV_NO_SLOWDOW
 Invoke-Rumble 'rumble' 'rumble.input' 'rumble.expected' $exe 'MegaManV.autosave'
 #    And a route that destroys enemies, compared only with earlier runs.
 Invoke-Rumble 'rumble-enemies' 'rumble-enemies.input' 'rumble-enemies.expected' $exe 'MegaManV.autosave' -last 3700
+#    And the first route at the High and Low strengths.
+Invoke-Rumble 'rumble-high' 'rumble.input' 'rumble-high.expected' $exe 'MegaManV.autosave' -strength 'high'
+Invoke-Rumble 'rumble-low' 'rumble.input' 'rumble-low.expected' $exe 'MegaManV.autosave' -strength 'low'
 
 # Mega Man V DX, when it has been built (scripts\build.ps1 -Dx <patch>): the same
 # four checks on its own routes. Its saved progress is in MegaManVDX.autosave.

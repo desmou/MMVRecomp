@@ -42,7 +42,7 @@ const DWORD ROM_SIZE = 524288;
 namespace view = launcher_view;
 using view::Page;
 using view::Stage;
-enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_DX, ID_BUSTER, ID_RUMBLE, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE, ID_PATCHES };
+enum { ID_FLICKER = 111, ID_SLOWDOWN, ID_AUTOSAVE, ID_DX, ID_BUSTER, ID_RUMBLE, ID_RUMBLE_LOW, ID_RUMBLE_MEDIUM, ID_RUMBLE_HIGH, ID_ROM = 120, ID_REBUILD, ID_LOG, ID_SAVES, ID_GUIDE, ID_PATCHES };
 const wchar_t guide_url[] = L"https://github.com/desmou/MMVRecomp#set-it-up";
 const wchar_t hacks_url[] = L"https://github.com/desmou/MMVRecomp#hacks";
 
@@ -77,7 +77,7 @@ std::wstring version, build_id, expected_sha1;
 bool under_recomplauncher = false;
 int adding = -1;  // the game the build in progress was asked to add, or -1
 int window_exit_code = 0;
-HWND window, status, primary, secondary, flicker, slowdown, autosave, rumble, dx_box, buster_box, rom_button, rebuild_button, log_button, saves_button;
+HWND window, status, primary, secondary, flicker, slowdown, autosave, rumble, rumble_levels[3], dx_box, buster_box, rom_button, rebuild_button, log_button, saves_button;
 Stage stage = Stage::NeedRom;
 HANDLE build_job = nullptr;
 
@@ -381,7 +381,14 @@ bool setting(const fs::path& file, const std::string& key, bool fallback) {
     return value.empty() ? fallback : value != "0";
 }
 
-void store_setting(const fs::path& file, const std::string& key, bool value) {
+std::string text_setting(const fs::path& file, const std::string& key, const std::string& fallback) {
+    std::error_code error;
+    if (!fs::is_regular_file(file, error)) return fallback;
+    std::string value = key_value(file, key);
+    return value.empty() ? fallback : value;
+}
+
+void store_value(const fs::path& file, const std::string& key, const std::string& value) {
     if (file.empty()) return;
     std::istringstream lines(read_text(file));
     std::string line, out;
@@ -389,12 +396,12 @@ void store_setting(const fs::path& file, const std::string& key, bool value) {
     while (std::getline(lines, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.rfind(key + "=", 0) == 0) {
-            line = key + "=" + (value ? "1" : "0");
+            line = key + "=" + value;
             found = true;
         }
         out += line + "\n";
     }
-    if (!found) out += key + "=" + (value ? "1" : "0") + "\n";
+    if (!found) out += key + "=" + value + "\n";
     std::error_code error;
     fs::create_directories(file.parent_path(), error);
     fs::path fresh = file;
@@ -405,6 +412,18 @@ void store_setting(const fs::path& file, const std::string& key, bool value) {
         if (!writer) return;
     }
     MoveFileExW(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
+
+void store_setting(const fs::path& file, const std::string& key, bool value) { store_value(file, key, value ? "1" : "0"); }
+
+// Rumble strength, also in the game's preferences: one of three, chosen only while Rumble is on.
+const char* const rumble_level_names[3] = {"low", "medium", "high"};
+void show_rumble_level() {
+    const std::string level = text_setting(game_prefs, "enhance.rumble_strength", "medium");
+    for (int i = 0; i < 3; i++) {
+        SendMessageW(rumble_levels[i], BM_SETCHECK, level == rumble_level_names[i] || (i == 1 && level != "low" && level != "high"), 0);
+        EnableWindow(rumble_levels[i], SendMessageW(rumble, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    }
 }
 
 // Which game Play starts is the launcher's "dx" and "buster" settings.
@@ -630,7 +649,10 @@ void create_controls() {
     flicker = view::checkbox(Page::Enhancements, L"No sprite flicker", ID_FLICKER, 376, 112, 560);
     slowdown = view::checkbox(Page::Enhancements, L"No slowdown", ID_SLOWDOWN, 376, 184, 560);
     autosave = view::checkbox(Page::Enhancements, L"Automatic save", ID_AUTOSAVE, 376, 256, 560);
-    rumble = view::checkbox(Page::Enhancements, L"Rumble", ID_RUMBLE, 376, 328, 560);
+    rumble = view::checkbox(Page::Enhancements, L"Rumble", ID_RUMBLE, 376, 328, 150);
+    rumble_levels[0] = view::radio(Page::Enhancements, L"Low", ID_RUMBLE_LOW, 560, 328, 80);
+    rumble_levels[1] = view::radio(Page::Enhancements, L"Medium", ID_RUMBLE_MEDIUM, 650, 328, 110);
+    rumble_levels[2] = view::radio(Page::Enhancements, L"High", ID_RUMBLE_HIGH, 770, 328, 90);
     dx_box = view::checkbox(Page::Hacks, L"Mega Man V DX (color)", ID_DX, 376, 108, 560);
     buster_box = view::checkbox(Page::Hacks, L"Mega Buster Restoration", ID_BUSTER, 376, 188, 560);
     view::button(Page::Hacks, L"Where to get the patches", ID_PATCHES, 375, 412, 270, 38);
@@ -638,6 +660,7 @@ void create_controls() {
     SendMessageW(slowdown, BM_SETCHECK, setting(game_prefs, "enhance.no_slowdown", true), 0);
     SendMessageW(autosave, BM_SETCHECK, setting(launcher_prefs, "autosave", true), 0);
     SendMessageW(rumble, BM_SETCHECK, setting(game_prefs, "enhance.rumble", true), 0);
+    show_rumble_level();
 
     rom_button = view::button(Page::Build, L"Choose a different ROM\x2026", ID_ROM, 375, 126, 270, 38);
     rebuild_button = view::button(Page::Build, L"Rebuild", ID_REBUILD, 653, 126, 285, 38);
@@ -733,7 +756,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         case ID_FLICKER: store_setting(game_prefs, "enhance.no_sprite_flicker", checked(flicker)); return 0;
         case ID_SLOWDOWN: store_setting(game_prefs, "enhance.no_slowdown", checked(slowdown)); return 0;
         case ID_AUTOSAVE: store_setting(launcher_prefs, "autosave", checked(autosave)); return 0;
-        case ID_RUMBLE: store_setting(game_prefs, "enhance.rumble", checked(rumble)); return 0;
+        case ID_RUMBLE: store_setting(game_prefs, "enhance.rumble", checked(rumble)); show_rumble_level(); return 0;
+        case ID_RUMBLE_LOW:
+        case ID_RUMBLE_MEDIUM:
+        case ID_RUMBLE_HIGH:
+            store_value(game_prefs, "enhance.rumble_strength", rumble_level_names[LOWORD(wparam) - ID_RUMBLE_LOW]);
+            show_rumble_level();
+            return 0;
         case ID_DX:
         case ID_BUSTER: {
             if (stage == Stage::Building) return 0;

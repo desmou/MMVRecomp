@@ -1,9 +1,9 @@
-# <frame> <rumble> <ms> for tests/rumble.input on Mega Man V: a charged shot, then three hits, each followed by
+# <frame> <rumble> <ms> <low motor> <high motor> at Medium strength, for tests/rumble.input on Mega Man V: a charged shot, then three hits, each followed by
 # Mega Man being destroyed. PyBoy requests the same sounds at the same frames.
-2101 charged-shot 100
-2653 hit 192
-2753 destroyed 600
-3374 hit 192
-3474 destroyed 600
-4098 hit 192
-4222 destroyed 600
+2101 charged-shot 100 2800 7000
+2653 hit 192 A492 6492
+2753 destroyed 600 FFFF A000
+3374 hit 192 A492 6492
+3474 destroyed 600 FFFF A000
+4098 hit 192 A492 6492
+4222 destroyed 600 FFFF A000
