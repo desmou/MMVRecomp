@@ -5,7 +5,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**Mega Man V** for Game Boy runs natively on Windows using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch, automatic save and controller rumble. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). It can also play **Mega Man V DX**, the full-color version made by the [Mega Man World 5 DX](https://www.marcrobledo.com/game-boy/mega-man-world-5-dx/) patch by Kensu William and Marc Max; see [Mega Man V DX](#mega-man-v-dx). Either game can also be played with [Mega Buster Restoration](https://github.com/tonyjih/Mega-Man-World-5-Mega-Buster-Restoration) by Tony Jih, which restores the Mega Buster as a second main weapon; see [Mega Buster Restoration](#mega-buster-restoration). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.6.0 release notes](release/notes-0.6.0.md)
+**Mega Man V** for Game Boy runs natively on Windows, and experimentally on Linux, using a copy you build from your own ROM, with optional enhancements: no sprite flicker, no slowdown, weapon quick-switch, automatic save and controller rumble. It is built on [GB Recompiled](https://github.com/arcanite24/gb-recompiled). It can also play **Mega Man V DX**, the full-color version made by the [Mega Man World 5 DX](https://www.marcrobledo.com/game-boy/mega-man-world-5-dx/) patch by Kensu William and Marc Max; see [Mega Man V DX](#mega-man-v-dx). Either game can also be played with [Mega Buster Restoration](https://github.com/tonyjih/Mega-Man-World-5-Mega-Buster-Restoration) by Tony Jih, which restores the Mega Buster as a second main weapon; see [Mega Buster Restoration](#mega-buster-restoration). [Download the latest release](https://github.com/desmou/MMVRecomp/releases) · [0.6.1 release notes](release/notes-0.6.1.md)
 
 > **Mega Man V (USA) ROM required.** Use `Mega Man V (USA) (SGB Enhanced).gb`, 524,288 bytes, CRC32 `72e6d21d`, SHA-1 `9a7da0e4d3f49e4a0b94e85cd64e28a687d81260`. The download contains no game data, no patch and no code generated from either. The launcher builds the game on your computer from your own copy.
 
@@ -14,6 +14,8 @@ This is an early version. The opening and the start of the first stage are teste
 ## What you need
 
 A 64-bit Intel or AMD PC running Windows 10 or later, a writable folder with about 1.5 GB free, and an internet connection for the first build.
+
+On Linux (experimental): a 64-bit Intel or AMD PC, about 1.5 GB free, and your distribution's packages of a C and C++ compiler (clang or GCC), CMake 3.20 or newer, Ninja, Python 3 and the SDL2 development files. See [Linux](#linux-experimental).
 
 ## Set it up
 
@@ -37,6 +39,39 @@ Saves are in `build\saves`. If a build fails, **Build & saves → Open build log
 The launcher is not signed, so Windows may show a SmartScreen prompt the first time you open it.
 
 The built game embeds your ROM, and the `build` folder keeps a copy of it for later rebuilds, so do not share the `build` or `work` folders.
+
+### Linux (experimental)
+
+The Linux download, `mega-man-v-<version>-linux-x64.tar.gz`, builds the game with your system's compiler and SDL2. Install them first:
+
+| Distribution | Command |
+| --- | --- |
+| Ubuntu, Debian, Linux Mint | `sudo apt install clang cmake ninja-build python3 libsdl2-dev pkg-config` |
+| Fedora | `sudo dnf install clang cmake ninja-build python3 SDL2-devel pkgconf` |
+| Arch, Manjaro | `sudo pacman -S --needed clang cmake ninja python sdl2 pkgconf` |
+| openSUSE | `sudo zypper install clang cmake ninja python3 SDL2-devel pkg-config` |
+
+GCC (`gcc` and `g++`) works in place of clang. Then unpack the archive and, in the unpacked folder, run:
+
+```sh
+./MegaManVRecomp setup "/path/to/Mega Man V (USA) (SGB Enhanced).gb"
+```
+
+Setup checks the ROM (a `.zip` that holds it works too), names any missing package with the command that installs it, builds the game in a few minutes and adds **Mega Man V Recomp** to the applications menu. It downloads nothing. After that, start the game from the menu or with `./MegaManVRecomp`. The Linux launcher has no window yet; its commands do what the Windows launcher's pages do:
+
+| Command | What it does |
+| --- | --- |
+| `./MegaManVRecomp` or `./MegaManVRecomp play` | Starts the chosen game. `--dx`, `--original`, `--buster`, `--no-buster`, `--fullscreen` and `--windowed` choose for one run. After an update it first rebuilds the games from the ROMs the last build kept. |
+| `./MegaManVRecomp add <patch>` | Adds [Mega Man V DX](#mega-man-v-dx) from `mmw5dx_v1_6_2.bps` (or the `.zip` it comes in), or [Mega Buster Restoration](#mega-buster-restoration) from `switch_buster_v201.ips` or `switch_buster_dx_v201.ips`, and plays it from now on. |
+| `./MegaManVRecomp settings` | Shows which game Play starts and the No sprite flicker, No slowdown, Automatic save and Rumble settings. |
+| `./MegaManVRecomp set <name> <value>` | Changes one: `game` (`mmv`, `dx`, `buster` or `dx-buster`), `flicker-fix`, `slowdown-fix` or `autosave` (`on` or `off`), `rumble` (`off`, `low`, `medium` or `high`). |
+| `./MegaManVRecomp rebuild` | Builds the games again from the ROMs the last build kept. |
+| `./MegaManVRecomp verify` | Runs the [tests](#test) headless against the games you built. |
+| `./MegaManVRecomp check` | Checks that the build's tools and libraries are installed. |
+| `./MegaManVRecomp folders` | Shows where the game, saves, settings and logs are. |
+| `./MegaManVRecomp shortcut` | Adds the game to the applications menu again; `--remove` takes it away. |
+
+Everything is kept in `~/.local/share/MegaManVRecomp`, laid out as [one data folder](#one-data-folder); `setup --portable` keeps it in a `Data` folder beside the launcher instead. During play, F10 opens the game's settings and key remapping, as on Windows. The automatic save is the same file on both systems, so a `MegaManV.autosave` from Windows can be copied into the `saves` folder.
 
 ### Hacks
 
@@ -99,6 +134,8 @@ Under RecompLauncher everything the game and its setup write goes in the game's 
 
 To try it before the project is listed, enable **Settings → Developers → Developer tools** in RecompLauncher, choose **Add a build** and select the extracted folder.
 
+On Linux RecompLauncher runs the Linux launcher, `MegaManVRecomp`, with the same setup and play steps. It builds with your system's tools, so install the packages listed under [Linux](#linux-experimental) first; the **Download the build tools** tick is for Windows only.
+
 This has been tested by running the setup and play steps with the arguments and environment RecompLauncher gives them, not inside RecompLauncher.
 
 ### Without a window
@@ -113,6 +150,8 @@ MegaManVRecomp.exe --play [--dx|--original] [--buster|--no-buster] [--fullscreen
 `--dx` also builds Mega Man V DX from the Mega Man World 5 DX 1.6.2 patch, and makes it the game `--play` starts. A file that is not that patch gets `wrong-input dx <reason>` and exit code 3, and what is already built is left alone. Once Mega Man V DX has been built, a new version rebuilds it along with the game, from the patched ROM the build kept.
 
 `--buster` and `--buster-dx` build the game with Mega Buster Restoration 2.0.1 from its patch for Mega Man V and its patch for Mega Man V DX. Either file is accepted with either option; the DX one needs Mega Man V DX, from `--dx` or an earlier build. A file that is neither patch gets `wrong-input buster <reason>` or `wrong-input busterdx <reason>` and exit code 3. What was just added becomes the game `--play` starts, and later versions rebuild it from the patched ROM the build kept.
+
+On Linux the same command lines work with `./MegaManVRecomp`; `--fetch-tools` changes nothing there.
 
 `--play` starts the game, waits for it and returns its exit code. It starts the game chosen in the launcher, which is the `dx` and `buster` lines in `launcher.ini`; `--dx`, `--original`, `--buster` and `--no-buster` choose for one run. Its own codes are 64 (not built yet), 65 (the game could not be started), 66 (the folder's name has letters the PC cannot pass on to the game), 67 (Mega Man V DX was asked for and has not been built) and 68 (Mega Buster Restoration was asked for and has not been built for that game). When `RECOMPLAUNCHER_MODE` is `bigpicture` the game opens in full screen unless `--windowed` says otherwise.
 
@@ -129,6 +168,8 @@ MegaManVRecomp.exe --play [--dx|--original] [--buster|--no-buster] [--fullscreen
 | `cache` | Downloaded build tools, SDL2 and build files. Safe to delete |
 
 Without one, the launcher keeps the 0.2.0 layout: `build`, `work`, `deps` and `toolchain` beside it, saves in `build\saves`, and the settings in `%APPDATA%\MegaManVRecomp`.
+
+The Linux launcher always uses one: `--data`, `RECOMPLAUNCHER_DATA` or `MMV_DATA_DIR` if given, else a `Data` folder beside it, else `~/.local/share/MegaManVRecomp` (in `$XDG_DATA_HOME` when that is set). Its `cache` holds only build files: the tools are the system's.
 
 ## Build from source
 
@@ -162,7 +203,18 @@ The script checks the patches against `buster_identity.txt`, applies them, check
 
 `-Only` builds some of the four games: `base`, `dx`, `buster` or `dxbuster`, with commas between several.
 
-`scripts\package.ps1` compiles the launcher and writes the release download and `SHA256SUMS` to `dist\`.
+On Linux, install the packages listed under [Linux](#linux-experimental) and Git, then:
+
+```sh
+git clone https://github.com/desmou/MMVRecomp.git
+cd MMVRecomp
+scripts/build.sh --rom "/path/to/Mega Man V (USA) (SGB Enhanced).gb"
+scripts/launcher_play.sh
+```
+
+`scripts/build.sh` takes `--rom`, `--dx`, `--buster`, `--buster-dx`, `--only`, `--data` and `--clean` as `build.ps1` takes `-Rom`, `-Dx` and the others, checks the same files and writes the same build id, and writes `build/MegaManV` and the other games without `.exe`. It uses clang when it is installed, else GCC; `CC` and `CXX` choose for themselves. `--check-tools` only checks the tools. `scripts/launcher_play.sh` takes the options of `launcher_play.cmd`.
+
+`scripts\package.ps1` compiles the launcher and writes the two release downloads and `SHA256SUMS` to `dist\`: the Windows zip, and from the same files the Linux archive, which `scripts/package_linux.py` makes with the Linux launcher in place of the Windows one. It needs Python 3 as well.
 
 ## Play
 
@@ -207,13 +259,15 @@ These are the Medium strength; Low is 60 percent of it and High 130 percent. A w
 
 With No sprite flicker, No slowdown and Automatic save off, the game behaves exactly as the unmodified recompilation.
 
-The launcher's No sprite flicker, No slowdown and Rumble switches, and the rumble strength, edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
+The launcher's No sprite flicker, No slowdown and Rumble switches, and the rumble strength, edit the game's own preferences file, `%APPDATA%\MegaManVRecomp\runtime\runtime_prefs.ini`, which the F10 menu also edits. The launcher keeps the Automatic save switch in `%APPDATA%\MegaManVRecomp\launcher.ini` and passes it to the game when it starts it. With [one data folder](#one-data-folder), and always on Linux, both files are in its `settings` folder instead, and RecompLauncher's switches edit the same two files.
 
 ## Test
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\test.ps1
 ```
+
+On Linux, `scripts/test.sh` runs the same checks against the same expected results, each run in a data folder of its own so no saved setting can change the result. In a download, `./MegaManVRecomp verify` runs them against the games you built.
 
 The script runs five headless checks. The first four compare frame hashes:
 
@@ -252,7 +306,8 @@ The same four run for Mega Man V DX with the hack, with the same result against 
 - The patch for Mega Man V DX is applied to Mega Man World 5 DX 1.6.2. Its author does not say which DX version it was made for; what was checked is described under [Mega Buster Restoration](#mega-buster-restoration).
 - A save with the Mega Buster Mk II bought was loaded in both games without the hack and played through Dr. Light's Laboratory, the start of the first stage and the pause menu. The password grid shows one more dot; every other compared frame was the same as with a save without the purchase, and the purchase was still in the save afterwards.
 - Adding Mega Buster Restoration is tested in the launcher's window and through `--prepare --buster` and `--buster-dx`. Its two Add-ons entries and the Mega Buster setting in `recomplauncher.json` pass RecompLauncher's schema and have not been tried inside RecompLauncher.
-- Windows x64 only. Setup needs Windows PowerShell, so it is not expected to work through Proton or Wine on Linux; that is untested.
+- Linux is experimental. It has been tested in WSL 2 on Windows 11 with Ubuntu 24.04, clang 18, GCC 13 and SDL2 2.30: setup from the ROM and from a zipped ROM, a wrong file, adding each hack, the settings commands, RecompLauncher's setup and play steps with the arguments and environment it gives them, a rebuild after an update, a short run in a window, and every test above in all four games, which give the same frames and rumbles as on Windows. It has not been tried on a Linux PC, another distribution or a Steam Deck, with a controller, or with its sound checked by ear. It has no window of its own yet.
+- The Windows launcher's setup needs Windows PowerShell, so it is not expected to work through Proton or Wine; on Linux, use the Linux download.
 - Super Game Boy borders and palettes are not shown. Mega Man V runs as on an original Game Boy, and Mega Man V DX as on a Game Boy Color.
 
 ## How the enhancements work
@@ -273,7 +328,11 @@ Environment variables, mainly for testing: `MMV_NO_SPRITE_FLICKER`, `MMV_NO_SLOW
 | --- | --- |
 | `scripts/build.ps1` | Builds the game from a ROM |
 | `scripts/test.ps1` | Frame-hash regression tests |
-| `scripts/package.ps1` | Builds the launcher and the release download |
+| `scripts/package.ps1` | Builds the launcher and the two release downloads |
+| `scripts/build.sh`, `scripts/test.sh`, `scripts/launcher_play.sh` | The Linux versions of `build.ps1`, `test.ps1` and `launcher_play.cmd` |
+| `scripts/patch_rom.py` | For `build.sh`: takes the ROM or a patch out of a `.zip`, and applies the BPS and IPS patches |
+| `scripts/package_linux.py` | Makes the Linux download from the files `package.ps1` staged |
+| `launcher/launcher_linux.sh` | The Linux launcher, `MegaManVRecomp` in the Linux download |
 | `launcher/` | The launcher's source, manifest, icon and icon script |
 | `src/mmv_enhancements.c` | Weapon quick-switch and automatic save |
 | `patches/` | Runtime patch applied to GB Recompiled at build time, with the upstream license |
