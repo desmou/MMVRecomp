@@ -3,7 +3,7 @@
   "format": 1,
   "name": "Mega Man V Recomp",
   "repo": "desmou/MMVRecomp",
-  "system": {"windows": {"version": "10"}},
+  "system": {"windows": {"version": "10"}, "linux": {}},
   "inputs": [
     {
       "id": "game",
@@ -37,13 +37,13 @@
       "formats": [{"type": "file", "extensions": ["ips"]}]
     }
   ],
-  "start": {"program": ["MegaManVRecomp.exe"], "args": ["--play"]},
+  "start": {"program": ["MegaManVRecomp.exe", "MegaManVRecomp"], "args": ["--play"]},
   "prepare": {
-    "program": ["MegaManVRecomp.exe"],
+    "program": ["MegaManVRecomp.exe", "MegaManVRecomp"],
     "args": ["--prepare", "--game={input:game}", "--dx={input:dx}", "--buster={input:buster}", "--buster-dx={input:busterdx}"],
     "label": "Build the game from your ROM",
     "keeps_copy": true,
-    "done": ["{data}/build/MegaManV.exe", "{data}/build/launcher-build.json"],
+    "done": ["{data}/build/launcher-build.json"],
     "options": [
       {
         "id": "build_tools",

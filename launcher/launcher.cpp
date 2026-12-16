@@ -957,7 +957,7 @@ int prepare(const std::vector<std::wstring>& options) {
     for (int game = 0; game < GAMES; ++game)
         if (code == 0 && (!built(BASE) || (need[game] && !ready(game)))) code = EXIT_FAILED;
     if (code != 0 && code != EXIT_WRONG_ROM) {
-        if (under_wine()) print_line(L"This recomp is built with Windows PowerShell, which Proton and Wine do not have. It needs Windows for now.");
+        if (under_wine()) print_line(L"This recomp is built with Windows PowerShell, which Proton and Wine do not have. On Linux, use the Linux download instead.");
         print_line(last.empty() ? L"The build failed. See " + log_file.wstring() : last);
     }
     // The player has just added a hack: Play starts it from now on. Later rebuilds leave the choice alone.

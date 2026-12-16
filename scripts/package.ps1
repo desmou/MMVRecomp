@@ -1,7 +1,9 @@
-# Builds the launcher and assembles the release download in dist\.
+# Builds the launcher and assembles the release downloads in dist\: the Windows
+# zip and, from the same files, the Linux archive (scripts\package_linux.py).
 #   powershell -ExecutionPolicy Bypass -File scripts\package.ps1
-# Needs git and clang (MinGW target). The download holds the launcher, this
-# project's source and the patched gb-recompiled source. It holds no game data.
+# Needs git, clang (MinGW target) and Python 3. Each download holds a launcher,
+# this project's source and the patched gb-recompiled source. Neither holds any
+# game data.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content (Join-Path $root 'VERSION') -Raw).Trim()
@@ -111,12 +113,23 @@ $dirty = if (git -C $root status --porcelain) { ' (with uncommitted changes)' } 
 @("MMVRecomp $version $commit$dirty", "gb-recompiled $($pins['gb-recompiled']) + patches/gb-recompiled-runtime.patch") |
     Set-Content (Join-Path $stage 'SOURCE_REVISIONS') -Encoding ascii
 
-# 6. Zip and checksum
+# 6. Zip
 $zip = Join-Path $dist "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 & $tar -a -cf $zip -C $dist $name
 if ($LASTEXITCODE -ne 0) { throw 'Creating the zip failed.' }
-$hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-# LF line ending, so "sha256sum -c" accepts the file.
-[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS'), "$hash  $name.zip`n")
-Write-Host "Done: $zip ($([Math]::Round((Get-Item $zip).Length / 1MB, 1)) MB)"
+
+# 7. The Linux archive, from the same staged files, with the Linux launcher in
+#    place of the Windows one
+$python = @('python', 'python3', 'py') | Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
+if (-not $python) { throw 'Python 3 not found on PATH. It writes the Linux archive.' }
+$linux = "mega-man-v-$version-linux-x64.tar.gz"
+Invoke-Tool $python @((Join-Path $root 'scripts\package_linux.py'), '--stage', $stage, '--dist', $dist)
+if (-not (Test-Path (Join-Path $dist $linux))) { throw "scripts\package_linux.py did not write $linux." }
+
+# 8. Checksums, with LF line endings, so "sha256sum -c" accepts the file.
+$sums = foreach ($file in "$name.zip", $linux) { "$((Get-FileHash (Join-Path $dist $file) -Algorithm SHA256).Hash.ToLower())  $file`n" }
+[IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS'), (-join $sums))
+foreach ($file in "$name.zip", $linux) {
+    Write-Host "Done: $(Join-Path $dist $file) ($([Math]::Round((Get-Item (Join-Path $dist $file)).Length / 1MB, 1)) MB)"
+}
